@@ -27,8 +27,8 @@ package Adi.Animated_Image is
    type Animation_Handle is private;
    Null_Animation_Handle : constant Animation_Handle;
 
-   --  Load all frames from an animated image (e.g. GIF/WebP) using
-   --  SDL_image. Frames are loaded as SDL_Surface (CPU memory); GPU
+   --  Load all frames from an animated image (GIF, APNG, WebP) through
+   --  Adi.Image_Decoder. Frames are loaded as SDL_Surface (CPU memory); GPU
    --  textures are created lazily on first render via
    --  Adi.Image.Acquire_Texture.
    --  A file that cannot be read or decoded is answered with a null
@@ -47,7 +47,7 @@ package Adi.Animated_Image is
    --  True when at least one valid frame is loaded.
    function Is_Valid (H : Animation_Handle) return Boolean;
 
-   --  Dimensions reported by SDL_image for the animation canvas.
+   --  Dimensions of the animation canvas.
    procedure Get_Size
      (H      : Animation_Handle;
       Width  : out Pixel_Type;

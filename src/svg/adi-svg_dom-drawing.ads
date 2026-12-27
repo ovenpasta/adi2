@@ -13,7 +13,9 @@ with Adi.VG.Canvases;
 generic
    with package Target is new Adi.VG.Canvases (<>);
 
-   --  The picture in the bytes of an image file, null for none.
+   --  The picture in the bytes of an image file, null for none, and the
+   --  pixels that decoding it is charged for.
+   with function Pixel_Count (Data : String) return Natural;
    with procedure Decode (Data : String; Image : out Adi.VG.Picture_Access);
 package Adi.SVG_DOM.Drawing with SPARK_Mode, Always_Terminates is
 
@@ -27,7 +29,8 @@ package Adi.SVG_DOM.Drawing with SPARK_Mode, Always_Terminates is
 
    --  Work of one drawing, what a `use` or a clip repeats counted each time:
    --  1 for a node looked at, more for one deep in the tree, for 64
-   --  characters of path data or picture, and for 1,024 pixels of a picture.
+   --  characters of path data or picture, and for 128 pixels of a picture,
+   --  256 more for the picture.
    --  Past it nothing more is drawn.
    Max_Work : constant := 1_000_000;
 

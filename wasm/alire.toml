@@ -13,4 +13,4 @@ project-files = ["adi_wasm.gpr"]
 disabled = true
 
 [[depends-on]]
-gnat_llvm = "^16.1.0"
+gnat_llvm = "^16.1.6"

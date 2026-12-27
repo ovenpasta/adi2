@@ -21,7 +21,8 @@ procedure SVG_DOM_Test is
 
    use type Interfaces.C.Extensions.Unsigned_32;
 
-   package Draw is new Adi.SVG_DOM.Drawing (Recording_Canvases.Target, Adi.SVG.Decode);
+   package Draw is new Adi.SVG_DOM.Drawing
+     (Recording_Canvases.Target, Adi.SVG.Pixel_Count, Adi.SVG.Decode);
 
    function Load (Source : String) return Adi.SVG.Document_Access is
      (Adi.SVG.Load_From_String ("<svg xmlns='http://www.w3.org/2000/svg' "

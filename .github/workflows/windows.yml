@@ -22,11 +22,11 @@ jobs:
 
       - uses: alire-project/setup-alire@v6
 
-      #  From SDL's releases: MSYS2 no longer packages SDL3_ttf and
-      #  SDL3_image for mingw64, the environment Alire uses (docs/build.md, "Windows").
+      #  From SDL's releases: MSYS2 no longer packages SDL3_ttf for
+      #  mingw64, the environment Alire uses (docs/build.md, "Windows").
       #  Alire puts MSYS2's directories after these in LIBRARY_PATH and
       #  PATH, so its own SDL3 stays unused.
-      - name: Install SDL3, SDL3_ttf and SDL3_image
+      - name: Install SDL3 and SDL3_ttf
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/sdl3" && cd "$RUNNER_TEMP/sdl3"
@@ -39,7 +39,6 @@ jobs:
           done <<'END'
           SDL       SDL3       3.4.22 ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0
           SDL_ttf   SDL3_ttf   3.2.2  bb57f26787d6a2e108158562feb061fcdf6f68a110f9c8cf9af42ff343d4e41c
-          SDL_image SDL3_image 3.4.10 d9ed0783f26544dc579875924783950be08bf93c808ce24b6a2c4ba974e1b0fd
           END
           echo "LIBRARY_PATH=$(cygpath -w "$PWD/lib")" >> "$GITHUB_ENV"
           echo "SDL3_BIN=$(cygpath -w "$PWD/bin")" >> "$GITHUB_ENV"

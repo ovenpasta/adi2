@@ -11,7 +11,7 @@
 #  Prerequisites (README.md):
 #    - the gnat_llvm Alire toolchain, which alire.toml here depends on:
 #      alr exec provides GNAT_LLVM_PREFIX and puts its compilers on PATH
-#    - SDL3 / SDL3_ttf / SDL3_image wasm prefixes under SDL3_ROOT
+#    - SDL3 / SDL3_ttf wasm prefixes under SDL3_ROOT
 #    - Emscripten (emsdk) with emcc on PATH
 #
 #  The desktop build (../adi.gpr, alr) is completely independent of this.
@@ -39,7 +39,7 @@ endif
 #  No default: where the SDL builds live is the builder's choice, and a
 #  wrong guess would fail deep in the link
 ifndef SDL3_ROOT
-$(error SDL3_ROOT is not set. Point it at the directory holding sdl3-prefix, sdl3-ttf-prefix and sdl3-image-prefix (README.md says how to build them))
+$(error SDL3_ROOT is not set. Point it at the directory holding sdl3-prefix and sdl3-ttf-prefix (README.md says how to build them))
 endif
 endif
 
@@ -51,7 +51,6 @@ ADA_RUNTIME_LIB = $(ADA_RTS)/adalib/libgnat.a
 #  wasm EH in one link).
 SDL3_PREFIX ?= $(SDL3_ROOT)/sdl3-prefix
 SDL3_TTF_PREFIX ?= $(SDL3_ROOT)/sdl3-ttf-prefix
-SDL3_IMAGE_PREFIX ?= $(SDL3_ROOT)/sdl3-image-prefix
 
 #  From emsdk, on PATH
 EMCC ?= emcc
@@ -181,7 +180,6 @@ build/$(EXAMPLE).html: ada-objs $(RL_OBJS) $(ADA_JS_LIBRARY) $(ENV_PRE_JS) $(SHE
 	  $(RL_OBJS) \
 	  $(ADA_RUNTIME_LIB) \
 	  $(SDL3_TTF_PREFIX)/lib/libSDL3_ttf.a \
-	  $(SDL3_IMAGE_PREFIX)/lib/libSDL3_image.a \
 	  $(SDL3_PREFIX)/lib/libSDL3.a \
 	  $(EMBED_FLAGS) \
 	  -o $@

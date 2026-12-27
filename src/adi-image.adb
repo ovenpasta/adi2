@@ -4,15 +4,12 @@
 pragma Ada_2022;
 
 with Interfaces.C; use Interfaces.C;
-with System.Storage_Elements;
-with Interfaces.C.Strings;
 with Adi.Clock;
 with Adi.Log;
 with Adi.Render_Device.SDL;
 with Adi.SDL;       use Adi.SDL;
 with Adi.SDL.Render; use Adi.SDL.Render;
-with Adi.SDL.IO;    use Adi.SDL.IO;
-with Adi.SDL.Image; use Adi.SDL.Image;
+with Adi.Image_Decoder;
 with Adi.SDL.Pixelformat; use Adi.SDL.Pixelformat;
 with Ada.Characters.Handling;
 with Ada.Numerics.Elementary_Functions;
@@ -207,9 +204,6 @@ package body Adi.Image is
 
    function New_From_File (Path : String) return Image_Access
    is
-      use Interfaces.C.Strings;
-
-      C_Path  : chars_ptr;
       Surf    : SDL_Surface_Ptr;
       Img     : Image_Access;
       Doc     : Adi.SVG.Document_Access;
@@ -230,9 +224,7 @@ package body Adi.Image is
          end return;
       end if;
 
-      C_Path := New_String (Path);
-      Surf := IMG_Load (C_Path);
-      Free (C_Path);
+      Surf := Adi.Image_Decoder.Decode_File (Path);
 
       if Surf = null then
          Adi.Log.Error ("Failed to load image: " & Path);
@@ -268,7 +260,6 @@ package body Adi.Image is
       Length : System.Storage_Elements.Storage_Count) return Image_Access
    is
       use System.Storage_Elements;
-      Stream : SDL_IOStream_Ptr;
       Surf   : SDL_Surface_Ptr;
       Img    : Image_Access;
    begin
@@ -276,14 +267,7 @@ package body Adi.Image is
          return null;
       end if;
 
-      Stream := SDL_IOFromConstMem (Data, size_t (Length));
-      if Stream = null then
-         Adi.Log.Error ("Failed to create IO stream from memory");
-         return null;
-      end if;
-
-      --  closeio=True: SDL frees the IO stream struct (not the backing memory)
-      Surf := IMG_Load_IO (Stream, True);
+      Surf := Adi.Image_Decoder.Decode (Data, Length);
       if Surf = null then
          Adi.Log.Error ("Failed to load image from memory");
          return null;

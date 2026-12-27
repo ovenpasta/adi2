@@ -39,6 +39,15 @@ project Adi_Wasm is
       "../config/posix",
       "../config/development",
       "../vendor/json-ada/src",
+      "../vendor/wuffada/src/root",
+      "../vendor/wuffada/src/base",
+      "../vendor/wuffada/src/pixel",
+      "../vendor/wuffada/src/ycck",
+      "../vendor/wuffada/src/token",
+      "../vendor/wuffada/src/runtime",
+      "../vendor/wuffada/target",
+      "../vendor/wuffada/gen",
+      "../vendor/wuffada/gen/scalar",
       "../examples",
       "../examples/generated");
 

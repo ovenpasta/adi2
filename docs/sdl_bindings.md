@@ -1,6 +1,6 @@
 # SDL3 Bindings for Adi
 
-`src/adi-sdl*.ads` hold hand-crafted Ada bindings for SDL3, SDL3_ttf and SDL3_image. They use the native types `Adi.SDL` declares, Ada enumerations with `Convention => C` for C enums, and nothing from the auto-generated `bindings/` tree.
+`src/adi-sdl*.ads` hold hand-crafted Ada bindings for SDL3 and SDL3_ttf. They use the native types `Adi.SDL` declares, Ada enumerations with `Convention => C` for C enums, and nothing from the auto-generated `bindings/` tree.
 
 ## Available Bindings
 
@@ -79,10 +79,6 @@
 ### Adi.SDL.Misc (adi-sdl-misc.ads)
 **Miscellaneous OS functions**
 - URL opening (`SDL_OpenURL`)
-
-### Adi.SDL.Image (adi-sdl-image.ads)
-**Image file loading**
-- Image loading via SDL3_image
 
 ### Adi.SDL.IO (adi-sdl-io.ads)
 **IO streams**
@@ -228,4 +224,4 @@ The `bindings/` directory holds auto-generated bindings from the SDL3 headers. T
 
 ## Linking
 
-`adi.gpr` exports `-lSDL3 -lSDL3_ttf -lSDL3_image -lm` and the platform switches as `Linker_Options`, so a project that withs it links without repeating them.
+`adi.gpr` exports `-lSDL3 -lSDL3_ttf -lm` and the platform switches as `Linker_Options`, so a project that withs it links without repeating them.

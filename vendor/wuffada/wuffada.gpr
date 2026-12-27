@@ -2,10 +2,11 @@
 --  SPDX-License-Identifier: Apache-2.0
 --
 --  wuffada's image decoders as Adi builds them: VENDORED_SOURCES.md.
+with "../../config/adi2_config.gpr";
 library project Wuffada is
 
    type Build_Profile_Kind is ("release", "validation", "development");
-   Build_Profile : Build_Profile_Kind := external ("ADI_BUILD_PROFILE", "development");
+   Build_Profile : Build_Profile_Kind := external ("ADI_BUILD_PROFILE", Adi2_Config.Build_Profile);
    Platform_Name := external ("ADI_PLATFORM", "linux");
 
    --  The SSE4.2, AVX2 and BMI2 versions, chosen at run time: x86-64 only.

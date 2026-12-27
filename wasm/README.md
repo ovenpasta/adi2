@@ -14,6 +14,8 @@ WebAssembly build of the Adi2 examples. Live demo:
 
   Under `alr exec` it sets `GNAT_LLVM_PREFIX` and puts its compiler,
   clang and wasm-ld on `PATH`. The desktop build keeps its own compiler.
+  Where `alr` calls it missing and goes on, select it for this directory:
+  `alr toolchain --select --local gnat_llvm`.
 - **Emscripten 5.0.2**, from emsdk, with `emcc` on `PATH`:
 
   ```sh
@@ -22,9 +24,9 @@ WebAssembly build of the Adi2 examples. Live demo:
   source ~/emsdk/emsdk_env.sh      # in each shell that builds
   ```
 
-- **SDL3 3.4.2, SDL3_image 3.4.0 and SDL3_ttf 3.2.2** built for
-  Emscripten with `-fwasm-exceptions`, installed as `sdl3-prefix`,
-  `sdl3-image-prefix` and `sdl3-ttf-prefix` in one directory, which
+- **SDL3 3.4.2 and SDL3_ttf 3.2.2** built for
+  Emscripten with `-fwasm-exceptions`, installed as `sdl3-prefix`
+  and `sdl3-ttf-prefix` in one directory, which
   `build_sdl3.sh DIR` does (it needs `cmake` and `ninja`, and emsdk's
   environment). The commands are adawebpack's
   [`examples/sdl3/README.md`](https://github.com/ovenpasta/adawebpack/blob/master/examples/sdl3/README.md).

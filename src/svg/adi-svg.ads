@@ -40,9 +40,12 @@ package Adi.SVG is
    function Tree (Doc : Document) return not null Adi.SVG_DOM.Document_Access
      with Pre => Is_Valid (Doc);
 
-   --  The embedded picture in Data, through SDL_image; null for none. What
+   --  The embedded picture in Data, through Adi.Image_Decoder; null for none. What
    --  an instance of Adi.SVG_DOM.Drawing decodes with.
    procedure Decode (Data : String; Image : out Adi.VG.Picture_Access);
+
+   --  The pixels decoding it makes, from its header; 0 for none.
+   function Pixel_Count (Data : String) return Natural;
 
    procedure Destroy (Doc : in out Document);
 

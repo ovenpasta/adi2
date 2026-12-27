@@ -21,7 +21,6 @@ project-files = ["adi.gpr"]
 [[depends-on]]
 libsdl3 = "*"
 libsdl3_ttf = "*"
-libsdl3_image = "*"
 
 [[actions]]
 type = "test"
@@ -61,3 +60,7 @@ windows = { ADI_PLATFORM = "windows" }
 
 [build-switches]
 "*".style_checks = "No"
+
+#  wuffada's SSE4.2, AVX2 and BMI2 decoders, chosen at run time.
+[gpr-set-externals.'case(host-arch)'.x86-64]
+ADI_WUFFS_SIMD = "on"

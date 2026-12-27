@@ -235,6 +235,12 @@ The grids of widgets and documents.
 | `Max_SVG_Pixels` | 16 Mi | an SVG raster's pixels | drawn at the most allowed, shape kept |
 | `Max_SVG_Request` | 10¹⁵ | a size asked of an SVG | read as it |
 
+## `Adi.Image_Decoder`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Pixels` | 128 Mi | a raster picture's pixels, an animation's in all its frames | not loaded |
+
 ## SVG (`Adi.SVG_DOM`, `Adi.VG`)
 
 | Constant | Value | Bounds | Past it |
@@ -242,7 +248,7 @@ The grids of widgets and documents.
 | `SVG_DOM.Max_Source` | 128 MiB | source of one document | does not load |
 | `SVG_DOM.Max_Text` | 256 MiB | text one document holds: source, decoded values and edits | the edit is not made |
 | `Drawing.Max_Depth` | 256 | elements, `<use>` references and clips nested in the root in one draw, together | not drawn |
-| `Drawing.Max_Work` | 1,000,000 | work of one draw, what `<use>` or a clip repeats counted each time: 1 for a node looked at, more for one deep in the tree, for 64 characters of path data or picture, for 1,024 pixels of a picture | the rest is not drawn |
+| `Drawing.Max_Work` | 1,000,000 | work of one draw, what `<use>` or a clip repeats counted each time: 1 for a node looked at, more for one deep in the tree, for 64 characters of path data or picture, for 128 pixels a picture's header claims, 256 more for the picture | the rest is not drawn |
 | `Drawing.Max_Gradient_Links` | 128 | gradients followed by `href` | not followed |
 | `VG.Dash_Number` | 128 | lengths of one `stroke-dasharray` | not read |
 | `VG.Stop_Number` | 64 | stops of one gradient | not read |

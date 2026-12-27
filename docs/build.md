@@ -245,7 +245,7 @@ is a fault.
 ## Using Adi from another project
 
 `with "adi.gpr"` in your project file. The SDL linker options
-(`-lSDL3 -lSDL3_ttf -lSDL3_image -lm`, plus the macOS SDK/Homebrew
+(`-lSDL3 -lSDL3_ttf -lm`, plus the macOS SDK/Homebrew
 switches) are exported from `adi.gpr` as `Linker_Options`, so your
 executable links without repeating them.
 
@@ -265,19 +265,17 @@ end My_App;
 ```
 
 ## External Dependencies
-- **SDL3**, **SDL3_ttf**, **SDL3_image** — all required
+- **SDL3**, **SDL3_ttf** — both required
 
 ### Windows
-Alire installs only SDL3 there: MSYS2 no longer packages SDL3_ttf and
-SDL3_image for `mingw64`, the environment Alire uses. Take all three from
+Alire installs only SDL3 there: MSYS2 no longer packages SDL3_ttf
+for `mingw64`, the environment Alire uses. Take both from
 SDL's own releases instead, so that they match:
 
-1. Download `SDL3-devel-<version>-mingw.tar.gz`,
-   `SDL3_ttf-devel-<version>-mingw.tar.gz` and
-   `SDL3_image-devel-<version>-mingw.tar.gz` from the releases of
-   [SDL](https://github.com/libsdl-org/SDL/releases),
-   [SDL_ttf](https://github.com/libsdl-org/SDL_ttf/releases) and
-   [SDL_image](https://github.com/libsdl-org/SDL_image/releases). The
+1. Download `SDL3-devel-<version>-mingw.tar.gz` and
+   `SDL3_ttf-devel-<version>-mingw.tar.gz` from the releases of
+   [SDL](https://github.com/libsdl-org/SDL/releases) and
+   [SDL_ttf](https://github.com/libsdl-org/SDL_ttf/releases). The
    versions CI builds with are in `.github/workflows/windows.yml`.
 2. Copy what each holds under `x86_64-w64-mingw32` into one directory,
    say `C:\sdl3`.
@@ -285,8 +283,7 @@ SDL's own releases instead, so that they match:
    put `C:\sdl3\bin` on `PATH`, where a program finds the DLLs. Ship the
    DLLs beside your program.
 
-Alire still lists `libsdl3_ttf` and `libsdl3_image` as missing, and
-builds.
+Alire still lists `libsdl3_ttf` as missing, and builds.
 
 On `PATH`, the GNAT toolchain's `bin` comes first, then `C:\sdl3\bin`,
 then MSYS2's `mingw64\bin`, then everything else. Other directories such
@@ -294,6 +291,10 @@ as Git's or Strawberry Perl's ship incompatible DLLs under the same names.
 
 ## Vendored Dependencies
 - **rlottie** — Lottie animation rendering (in `vendor/rlottie/`)
+- **wuffada** — image decoding in Ada (in `vendor/wuffada/`): its own
+  library, built with its own switches. `-XADI_WUFFS_SIMD=on` adds the
+  SSE4.2, AVX2 and BMI2 decoders, chosen at run time; x86-64 only, and
+  what Alire sets there
 
 ## Library Type
 ```bash
@@ -340,8 +341,8 @@ profiles select.
 Writes only under `--build-dir`, except `config/adi2_config.gpr` in the source
 tree, written only when absent (see
 [docs/gprbuild_without_alire.md](gprbuild_without_alire.md)):
-- `config/adi_linker_config.gpr` — linker switches from pkg-config (sdl3, sdl3-ttf, sdl3-image)
-- `projects/{adi_build.gpr, tests_build.gpr, examples_build.gpr}`, and `rlottie_build.gpr` for the vendored C++ library `adi_build.gpr` withs
+- `config/adi_linker_config.gpr` — linker switches from pkg-config (sdl3, sdl3-ttf)
+- `projects/{adi_build.gpr, tests_build.gpr, examples_build.gpr}`, and `rlottie_build.gpr` and `wuffada_build.gpr` for the vendored libraries `adi_build.gpr` withs
 - `build_all.sh` — full build script
 
 Target selection:

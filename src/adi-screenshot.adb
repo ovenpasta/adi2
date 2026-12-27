@@ -3,10 +3,9 @@
 
 pragma Ada_2022;
 
-with Interfaces.C.Strings;
 with Adi.SDL;         use Adi.SDL;
 with Adi.SDL.Surface; use Adi.SDL.Surface;
-with Adi.SDL.Image;   use Adi.SDL.Image;
+with Adi.PNG_Writer;
 
 package body Adi.Screenshot is
 
@@ -22,14 +21,11 @@ package body Adi.Screenshot is
       end if;
 
       declare
-         C_Path : Interfaces.C.Strings.chars_ptr :=
-           Interfaces.C.Strings.New_String (Path);
-         Ok     : constant Adi.SDL.C_bool := IMG_SavePNG (Surf, C_Path);
+         Ok : constant Boolean := Adi.PNG_Writer.Save (Surf, Path);
       begin
-         Interfaces.C.Strings.Free (C_Path);
          SDL_DestroySurface (Surf);
-         if not Boolean (Ok) then
-            raise Program_Error with "IMG_SavePNG failed";
+         if not Ok then
+            raise Program_Error with "the screenshot could not be written";
          end if;
       end;
    end Capture;

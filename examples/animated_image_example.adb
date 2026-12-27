@@ -37,7 +37,7 @@ begin
       Header : constant Adi.Widget.Box.Box_Handle :=
         Adi.Widget.Box.Create_Handle;
       Title : constant Adi.Widget.Label.Label_Handle :=
-        Adi.Widget.Label.Create_Handle ("Animated Image (SDL_image)");
+        Adi.Widget.Label.Create_Handle ("Animated Image");
       Subtitle : constant Adi.Widget.Label.Label_Handle :=
         Adi.Widget.Label.Create_Handle
           ("Animhorse.gif by Janke, CC BY-SA 2.5, with playback controls");

@@ -95,7 +95,7 @@
 - Property filtering: only properties in `Transition_Spec.Properties` are interpolated
 
 **Adi.Image** (`adi-image.ads`): Image resource with surface-based loading and lazy GPU texture creation.
-- Raster images are loaded as `SDL_Surface` (CPU memory) via `IMG_Load` — no renderer required at load time
+- Raster images are loaded as `SDL_Surface` (CPU memory) by `Adi.Image_Decoder` (wuffada: PNG, JPEG, GIF, WebP, BMP; not AVIF, TIFF or ICO) — no renderer required at load time
 - GPU textures are created lazily on first lease and held by the render context's texture cache, so two windows keep two sets
 - SVG images store the parsed document and rasterize on demand per `(renderer, size)` tuple
 - `Load_From_File(Path)`: loads raster as surface, SVG as parsed document — no renderer parameter
@@ -146,7 +146,7 @@
 - `Get_Image` extracts a symbol as a standalone SVG `Image_Owner`
 - `Has_Symbol` / `Symbol_Count` for querying available icons
 
-**Adi.Animated_Image** (`adi-animated_image.ads`): Multi-frame animation via `IMG_LoadAnimation`, per-frame delay, playback controls.
+**Adi.Animated_Image** (`adi-animated_image.ads`): Multi-frame animation (GIF, APNG, WebP) through `Adi.Image_Decoder`, per-frame delay, playback controls.
 - `Load_From_File(Path)`: loads all frames as surfaces (via `SDL_DuplicateSurface` + `Create_From_Surface`) — no renderer required at load time; GPU textures created lazily per frame on first render
 - Callers hold a generational `Animation_Handle` from an `Adi.Handle_Store`; `Destroy` retires the slot, so every copy goes stale together. The raw type is private to the package and its children
 - Every frame image joins the animation's `Texture_Group`, so destruction takes its textures out of each renderer that drew them rather than leaving them for eviction
@@ -585,6 +585,6 @@ A **multi-child row** is answered by running the distribution itself: `Flex_Row_
 ## SDL Bindings
 
 Hand-crafted Ada bindings in `adi-sdl*.ads`:
-- `Adi.SDL` (core, clipboard), `.Video`, `.Render`, `.Events`, `.Mouse`, `.TTF`, `.TTF.TextEngine`, `.Image`, `.Surface`, `.PixelFormat`, `.IO`, `.Dialog`, `.Filesystem`, `.Locale`, `.Misc`, `.Properties`
+- `Adi.SDL` (core, clipboard), `.Video`, `.Render`, `.Events`, `.Mouse`, `.TTF`, `.TTF.TextEngine`, `.Surface`, `.PixelFormat`, `.IO`, `.Dialog`, `.Filesystem`, `.Locale`, `.Misc`, `.Properties`
 - Native Ada types, incomplete types for opaque C structs, proper enumerations
-- `adi.gpr` exports `-lSDL3 -lSDL3_ttf -lSDL3_image -lm`, plus the macOS SDK and Homebrew switches, as `Linker_Options`, so any project withing it links them without repeating the switches
+- `adi.gpr` exports `-lSDL3 -lSDL3_ttf -lm`, plus the macOS SDK and Homebrew switches, as `Linker_Options`, so any project withing it links them without repeating the switches

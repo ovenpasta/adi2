@@ -102,6 +102,7 @@ project Tests is
       "rlottie_prepare_test",
       "rlottie_widget_test",
       "image_handle_test",
+      "image_decoder_test",
       "owned_handle_store_test",
       "widget_extension_test",
       "app_loop_test",

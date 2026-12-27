@@ -3,126 +3,41 @@
 
 pragma Ada_2022;
 
-with Ada.Unchecked_Conversion;
 with Ada.Unchecked_Deallocation;
-with Interfaces.C;         use Interfaces.C;
-with Interfaces.C.Strings;
 with System;
 with System.Storage_Elements; use System.Storage_Elements;
+with Adi.Image_Decoder;
 with Adi.Log;
 with Adi.SDL;         use Adi.SDL;
-with Adi.SDL.IO;      use Adi.SDL.IO;
 with Adi.SDL.Surface; use Adi.SDL.Surface;
-with Adi.SDL.Image;   use Adi.SDL.Image;
 
 package body Adi.Animated_Image is
-   use type System.Address;
-
    procedure Free_Animated is new Ada.Unchecked_Deallocation
      (Object => Animated_Image'Class,
       Name   => Animated_Image_Access);
 
 
-   type Surface_Ptr_Ref is access all SDL_Surface_Ptr;
-   function To_Surface_Ptr_Ref is new Ada.Unchecked_Conversion
-     (System.Address, Surface_Ptr_Ref);
-
-   type Int_Ref is access all int;
-   function To_Int_Ref is new Ada.Unchecked_Conversion
-     (System.Address, Int_Ref);
-
-   Surface_Ptr_Bytes : constant Storage_Offset :=
-     Storage_Offset (SDL_Surface_Ptr'Size / System.Storage_Unit);
-   Int_Bytes : constant Storage_Offset :=
-     Storage_Offset (int'Size / System.Storage_Unit);
-
-   function Read_Surface_At
-     (Base  : System.Address;
-      Index : Natural) return SDL_Surface_Ptr;
-
-   function Read_Delay_At
-     (Base  : System.Address;
-      Index : Natural) return Natural;
-
-   function Read_Surface_At
-     (Base  : System.Address;
-      Index : Natural) return SDL_Surface_Ptr
-   is
-      Ptr_Addr : constant System.Address :=
-        Base + Storage_Offset (Index) * Surface_Ptr_Bytes;
-      Ptr_Ref  : constant Surface_Ptr_Ref := To_Surface_Ptr_Ref (Ptr_Addr);
-   begin
-      if Ptr_Ref = null then
-         return null;
-      end if;
-
-      return Ptr_Ref.all;
-   end Read_Surface_At;
-
-   function Read_Delay_At
-     (Base  : System.Address;
-      Index : Natural) return Natural
-   is
-      Delay_Addr : constant System.Address :=
-        Base + Storage_Offset (Index) * Int_Bytes;
-      Delay_Ref  : constant Int_Ref := To_Int_Ref (Delay_Addr);
-      Delay_MS   : int;
-   begin
-      if Delay_Ref = null then
-         return 100;
-      end if;
-
-      Delay_MS := Delay_Ref.all;
-      if Delay_MS <= 0 then
-         return 100;
-      else
-         return Natural (Delay_MS);
-      end if;
-   end Read_Delay_At;
-
-   function Build_From_Raw
-     (Raw_Anim : in out IMG_Animation_Access;
-      Label    : String) return Animation_Handle;
-
    function Advance_By
      (Anim : in out Animated_Image;
       DT   : Duration) return Boolean;
 
-   function Load_From_File (Path : String) return Animation_Handle
+   --  The animation of Frames, whose surfaces it takes or destroys.
+   function Build
+     (Frames : in out Adi.Image_Decoder.Frame_Vectors.Vector;
+      Label  : String) return Animation_Handle
    is
-      use Interfaces.C.Strings;
+      Result : Animated_Image_Access := null;
 
-      C_Path   : chars_ptr;
-      Raw_Anim : IMG_Animation_Access;
-   begin
-      C_Path := New_String (Path);
-      Raw_Anim := IMG_LoadAnimation (C_Path);
-      Free (C_Path);
-
-      if Raw_Anim = null then
-         Adi.Log.Error ("Failed to load animated image: " & Path);
-         return Null_Animation_Handle;
-      end if;
-
-      return Build_From_Raw (Raw_Anim, Path);
-   end Load_From_File;
-
-   function Build_From_Raw
-     (Raw_Anim : in out IMG_Animation_Access;
-      Label    : String) return Animation_Handle
-   is
-      Result      : Animated_Image_Access := null;
-      Frame_Count : Natural;
-      Delay_Base  : System.Address := System.Null_Address;
-
-      --  Nulls as it frees, so a later failure cannot free it twice.
-      procedure Discard_Raw is
+      --  Nulls as it destroys, so a later failure cannot do it twice.
+      procedure Discard_Frames is
       begin
-         if Raw_Anim /= null then
-            IMG_FreeAnimation (Raw_Anim);
-            Raw_Anim := null;
-         end if;
-      end Discard_Raw;
+         for F of Frames loop
+            if F.Surface /= null then
+               SDL_DestroySurface (F.Surface);
+               F.Surface := null;
+            end if;
+         end loop;
+      end Discard_Frames;
 
       --  Whatever frames were built go with the record, textures and all.
       procedure Reclaim (A : in out Animated_Image_Access) is
@@ -133,95 +48,47 @@ package body Adi.Animated_Image is
          end if;
       end Reclaim;
    begin
-      Frame_Count :=
-        (if Raw_Anim.count > 0 then Natural (Raw_Anim.count) else 0);
-      if Frame_Count = 0 then
-         Discard_Raw;
-         Adi.Log.Error ("Animated image has no frames: " & Label);
+      if Frames.Is_Empty then
+         Adi.Log.Error ("Failed to load animated image: " & Label);
          return Null_Animation_Handle;
       end if;
 
       Result := new Animated_Image;
-      Result.Width := Pixel_Type (Raw_Anim.w);
-      Result.Height := Pixel_Type (Raw_Anim.h);
+      Result.Width := Pixel_Type (Frames.First_Element.Surface.w);
+      Result.Height := Pixel_Type (Frames.First_Element.Surface.h);
 
-      if Raw_Anim.delays /= null then
-         Delay_Base := Raw_Anim.delays.all'Address;
-      end if;
-
-      for I in 0 .. Frame_Count - 1 loop
+      for F of Frames loop
          declare
-            Surface : constant SDL_Surface_Ptr :=
-              Read_Surface_At (Raw_Anim.frames, I);
-            Dup         : SDL_Surface_Ptr;
-            Frame_Delay : Natural := 100;
-            Img         : Image_Owner;
+            Img : Image_Owner;
          begin
-            if Surface = null then
-               goto Next_Frame;
-            end if;
-
-            --  Read before the duplication, so nothing is owned yet
-            --  when it runs.
-            if Delay_Base /= System.Null_Address then
-               Frame_Delay := Read_Delay_At (Delay_Base, I);
-            end if;
-
-            Dup := SDL_Surface_Ptr (SDL_DuplicateSurface (Surface));
-            if Dup = null then
-               goto Next_Frame;
-            end if;
-
-            --  From here the surface, and then the image, belong to this
-            --  iteration until the vector takes them. A failure in
-            --  between would otherwise strand whichever exists: the
-            --  surface is not yet an image, and the image is not yet
-            --  anywhere Reclaim looks.
-            begin
-               Img := Create_From_Surface
-                 (Dup, Group => Result.Group'Unchecked_Access);
-
-               if not Adi.Image.Is_Owned (Img) then
-                  SDL_DestroySurface (Dup);
-                  Dup := null;
-                  goto Next_Frame;
-               end if;
-
-               --  The image owns the surface now.
-               Dup := null;
-
+            --  The surface is the vector's, and then the image's, until
+            --  the record's frames take the image.
+            Img := Create_From_Surface
+              (F.Surface, Group => Result.Group'Unchecked_Access);
+            if Adi.Image.Is_Owned (Img) then
+               F.Surface := null;
                Result.Frames.Append
-                 (Frame_Info'(Image => Img, Delay_MS => Frame_Delay));
-
-               --  And the vector owns the image.
+                 (Frame_Info'(Image    => Img,
+                              Delay_MS => (if F.Delay_Ms <= 10 then 100 else F.Delay_Ms)));
                Adi.Image.Release (Img);
-            exception
-               when others =>
-                  if Adi.Image.Is_Owned (Img) then
-                     Adi.Image.Release (Img);
-                  elsif Dup /= null then
-                     SDL_DestroySurface (Dup);
-                  end if;
-                  raise;
-            end;
-
-            <<Next_Frame>>
-            null;
+            end if;
+         exception
+            when others =>
+               if Adi.Image.Is_Owned (Img) then
+                  F.Surface := null;
+                  Adi.Image.Release (Img);
+               end if;
+               raise;
          end;
       end loop;
 
-      Discard_Raw;
+      Discard_Frames;
 
       if Result.Frames.Is_Empty then
          Adi.Log.Error
            ("Failed to create any animation frame surfaces: " & Label);
          Reclaim (Result);
          return Null_Animation_Handle;
-      end if;
-
-      if Result.Width <= 0.0 or else Result.Height <= 0.0 then
-         Get_Size (Adi.Image.To_Handle (Result.Frames.First_Element.Image),
-                   Result.Width, Result.Height);
       end if;
 
       Result.Current_Frame := 1;
@@ -231,42 +98,28 @@ package body Adi.Animated_Image is
       return (Id => Animation_Stores.Register (Result));
 
    exception
-      --  The decoder's animation is the C library's and nothing else
-      --  will reclaim it; the frames built so far are this package's.
-      --  Both go, and then it propagates: a file that will not decode is
-      --  answered with a null handle above, so anything reaching here is
-      --  exhaustion or a defect.
       when others =>
          Reclaim (Result);
-         Discard_Raw;
+         Discard_Frames;
          raise;
-   end Build_From_Raw;
+   end Build;
+
+   function Load_From_File (Path : String) return Animation_Handle is
+      Frames : Adi.Image_Decoder.Frame_Vectors.Vector :=
+        Adi.Image_Decoder.Decode_Frames_File (Path);
+   begin
+      return Build (Frames, Path);
+   end Load_From_File;
 
    function Load_From_Memory
      (Data   : System.Address;
       Length : System.Storage_Elements.Storage_Count)
       return Animation_Handle
    is
-      Stream   : SDL_IOStream_Ptr;
-      Raw_Anim : IMG_Animation_Access;
+      Frames : Adi.Image_Decoder.Frame_Vectors.Vector :=
+        Adi.Image_Decoder.Decode_Frames (Data, Length);
    begin
-      if Data = System.Null_Address or else Length = 0 then
-         return Null_Animation_Handle;
-      end if;
-
-      Stream := SDL_IOFromConstMem (Data, size_t (Length));
-      if Stream = null then
-         Adi.Log.Error ("Failed to create IO stream for animated image");
-         return Null_Animation_Handle;
-      end if;
-
-      Raw_Anim := IMG_LoadAnimation_IO (Stream, True);
-      if Raw_Anim = null then
-         Adi.Log.Error ("Failed to load animated image from memory");
-         return Null_Animation_Handle;
-      end if;
-
-      return Build_From_Raw (Raw_Anim, "(memory)");
+      return Build (Frames, "(memory)");
    end Load_From_Memory;
 
    function Advance

@@ -14,7 +14,7 @@
       "items_count": 3,
       "path": "1.1",
       "states": [],
-      "text": "Animated Image (SDL_image)",
+      "text": "Animated Image",
       "type": "adi.widget.label.label_widget",
       "visible": true,
       "w": 1090.0,

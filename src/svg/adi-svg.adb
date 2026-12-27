@@ -6,9 +6,7 @@ pragma Ada_2022;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Unchecked_Deallocation;
-with Adi.SDL.IO;
-with Adi.SDL.Image;
-with Adi.SDL.Pixelformat;
+with Adi.Image_Decoder;
 with Adi.SDL.Surface;
 with Adi.SVG_DOM.Drawing;
 with Adi.VG.Canvases;
@@ -24,7 +22,7 @@ package body Adi.SVG is
      (Software.Software_Canvas, Software.Fill, Software.Stroke, Software.Fill_Picture,
       Software.Begin_Clip, Software.Add_Clip, Software.End_Clip, Software.Pop_Clip,
       Software.Push_Layer, Software.Pop_Layer);
-   package Drawing is new Adi.SVG_DOM.Drawing (Pixels, Decode);
+   package Drawing is new Adi.SVG_DOM.Drawing (Pixels, Pixel_Count, Decode);
 
    procedure Free is
      new Ada.Unchecked_Deallocation (Adi.SVG_DOM.Document, Adi.SVG_DOM.Document_Access);
@@ -101,40 +99,23 @@ package body Adi.SVG is
          return new Document;
    end Load_From_File;
 
-   --  SDL_image takes any format it knows by its first bytes.
-   function Is_PNG_Or_JPEG (Data : String) return Boolean is
-      PNG  : constant String := Character'Val (16#89#) & "PNG";
-      JPEG : constant String :=
-        Character'Val (16#FF#) & Character'Val (16#D8#) & Character'Val (16#FF#);
-   begin
-      return Data'Length > PNG'Length
-        and then (Data (Data'First .. Data'First + 3) = PNG
-                  or else Data (Data'First .. Data'First + 2) = JPEG);
-   end Is_PNG_Or_JPEG;
+   function Pixel_Count (Data : String) return Natural is
+     (Adi.Image_Decoder.Pixel_Count (Data'Address, Data'Length));
 
    procedure Decode (Data : String; Image : out Adi.VG.Picture_Access) is
       use Adi.SDL.Surface;
       use System.Storage_Elements;
-      Loaded, Straight : SDL_Surface_Ptr := null;
+      Straight : SDL_Surface_Ptr := null;
    begin
       Image := null;
-      if not Is_PNG_Or_JPEG (Data) then
-         return;
-      end if;
-      Loaded := Adi.SDL.Image.IMG_Load_IO
-        (Adi.SDL.IO.SDL_IOFromConstMem (Data'Address, Data'Length),
-         Adi.SDL.C_bool (True));
-      if Loaded = null then
-         return;
-      end if;
-      if Natural (Loaded.w) in 1 .. Adi.VG.Side'Last
-        and then Natural (Loaded.h) in 1 .. Adi.VG.Side'Last
-      then
-         Straight := SDL_ConvertSurface
-           (Loaded, Adi.SDL.Pixelformat.SDL_PIXELFORMAT_ARGB8888);
-      end if;
-      SDL_DestroySurface (Loaded);
+      Straight := Adi.Image_Decoder.Decode (Data'Address, Data'Length);
       if Straight = null then
+         return;
+      end if;
+      if Natural (Straight.w) > Adi.VG.Side'Last
+        or else Natural (Straight.h) > Adi.VG.Side'Last
+      then
+         SDL_DestroySurface (Straight);
          return;
       end if;
 

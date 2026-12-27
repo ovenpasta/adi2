@@ -1145,9 +1145,10 @@ package body Adi.SVG_DOM.Drawing with SPARK_Mode is
       R     : constant Rect :=
         (Measure (Doc, C, A_X, Horizontal), Measure (Doc, C, A_Y, Vertical),
          Measure (Doc, C, A_Width, Horizontal), Measure (Doc, C, A_Height, Vertical));
-      Bytes : String_Access;
-      Last  : Natural;
-      Image : Picture_Access;
+      Bytes  : String_Access;
+      Last   : Natural;
+      Pixels : Natural;
+      Image  : Picture_Access;
    begin
       if R.W <= 0.0 or else R.H <= 0.0 or else S.Mode = Clipping
       then
@@ -1169,10 +1170,14 @@ package body Adi.SVG_DOM.Drawing with SPARK_Mode is
          Count (C, Href'Length / 64);
          Decode_Base64 (Href (First .. Href'Last), Bytes, Last);
       end;
-      Decode (Bytes (1 .. Last), Image);
+      --  Charged first: one that then fails has cost as much.
+      Pixels := Pixel_Count (Bytes (1 .. Last));
+      Count (C, 256 + Pixels / 128);
+      if Pixels > 0 and then C.Work < Max_Work then
+         Decode (Bytes (1 .. Last), Image);
+      end if;
       Free (Bytes);
       if Image /= null and then Image.Width > 0 and then Image.Height > 0 then
-         Count (C, Image.Pixels'Length / 1_024);
          Place_Image (Doc, C, On, Image.all, R);
       end if;
       Free (Image);

@@ -7,6 +7,7 @@
 --  absent, which is what keeps a build without Alire working.
 with "config/adi2_config.gpr";
 with "vendor/rlottie/rlottie.gpr";
+with "vendor/wuffada/wuffada.gpr";
 
 project Adi is
 
@@ -108,7 +109,7 @@ project Adi is
    --  Linker_Options: gprbuild collects these from the project closure,
    --  so any executable project that withs adi.gpr links them without
    --  repeating the switches.
-   Default_SDL_Linker_Switches := ("-lSDL3", "-lSDL3_ttf", "-lSDL3_image", "-lm");
+   Default_SDL_Linker_Switches := ("-lSDL3", "-lSDL3_ttf", "-lm");
 
    --  On macOS:
    --    * GNAT FSF g++ was built expecting MacOSX14.sdk; with no such SDK

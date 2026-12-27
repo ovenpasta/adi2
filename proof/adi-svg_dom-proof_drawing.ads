@@ -38,9 +38,11 @@ private package Adi.SVG_DOM.Proof_Drawing with SPARK_Mode is
      with Import, Global => null, Always_Terminates;
    procedure Pop_Layer (Self : in out Canvas)
      with Import, Global => null, Always_Terminates;
+   function Pixel_Count (Data : String) return Natural
+     with Import, Global => null;
    procedure Decode (Data : String; Image : out Picture_Access)
      with Import, Global => null, Always_Terminates;
 
    package Target is new Adi.VG.Canvases (Canvas);
-   package Drawing is new Adi.SVG_DOM.Drawing (Target, Decode);
+   package Drawing is new Adi.SVG_DOM.Drawing (Target, Pixel_Count, Decode);
 end Adi.SVG_DOM.Proof_Drawing;

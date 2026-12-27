@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install SDL3
-        run: brew install sdl3 sdl3_ttf sdl3_image
+        run: brew install sdl3 sdl3_ttf
 
       #  GNU timeout, for tools/run_tests.sh
       - name: Install coreutils

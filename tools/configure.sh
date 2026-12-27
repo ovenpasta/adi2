@@ -83,6 +83,7 @@ BUILD_DIR="$(mkdir -p "${BUILD_DIR}" && cd "${BUILD_DIR}" && pwd)"
 mkdir -p "${BUILD_DIR}/config" "${BUILD_DIR}/projects"
 mkdir -p "${BUILD_DIR}/adi/obj" "${BUILD_DIR}/adi/lib"
 mkdir -p "${BUILD_DIR}/vendor/rlottie/obj" "${BUILD_DIR}/vendor/rlottie/lib"
+mkdir -p "${BUILD_DIR}/vendor/wuffada/obj" "${BUILD_DIR}/vendor/wuffada/lib"
 mkdir -p "${BUILD_DIR}/tests/obj" "${BUILD_DIR}/tests/bin"
 mkdir -p "${BUILD_DIR}/examples/obj" "${BUILD_DIR}/examples/bin"
 # Keep runtime resources beside the standalone examples' bin directory.
@@ -151,7 +152,7 @@ to_gpr_list() {
   printf ")"
 }
 
-SDL_LIBS="-lSDL3 -lSDL3_ttf -lSDL3_image -lm"
+SDL_LIBS="-lSDL3 -lSDL3_ttf -lm"
 
 if command -v "${PKG_CONFIG_BIN}" >/dev/null 2>&1; then
   SDL_LIBS=""
@@ -168,13 +169,6 @@ if command -v "${PKG_CONFIG_BIN}" >/dev/null 2>&1; then
   else
     SDL_LIBS="${SDL_LIBS} -lSDL3_ttf"
     echo "[configure] missing pkg-config module: sdl3-ttf (fallback -lSDL3_ttf)"
-  fi
-
-  if "${PKG_CONFIG_BIN}" --exists sdl3-image; then
-    SDL_LIBS="${SDL_LIBS} $("${PKG_CONFIG_BIN}" --libs sdl3-image)"
-  else
-    SDL_LIBS="${SDL_LIBS} -lSDL3_image"
-    echo "[configure] missing pkg-config module: sdl3-image (fallback -lSDL3_image)"
   fi
 
 else
@@ -203,8 +197,17 @@ project RLottie_Build extends "${SOURCE_DIR}/vendor/rlottie/rlottie.gpr" is
 end RLottie_Build;
 EOF
 
+cat > "${BUILD_DIR}/projects/wuffada_build.gpr" <<EOF
+project Wuffada_Build extends "${SOURCE_DIR}/vendor/wuffada/wuffada.gpr" is
+   for Object_Dir use "${BUILD_DIR}/vendor/wuffada/obj";
+   for Library_Dir use "${BUILD_DIR}/vendor/wuffada/lib";
+   for Create_Missing_Dirs use "True";
+end Wuffada_Build;
+EOF
+
 cat > "${BUILD_DIR}/projects/adi_build.gpr" <<EOF
 with "rlottie_build.gpr";
+with "wuffada_build.gpr";
 
 project Adi_Build extends "${SOURCE_DIR}/adi.gpr" is
    type Platform_Kind is ("linux", "darwin", "windows");

@@ -243,7 +243,7 @@ guidance: `docs/coding_conventions.md` (Contracts and Types).
 
 When adding new SDL API bindings (new functions, new subsystems), follow this workflow:
 
-1. **Check `bindings/` first** — it contains 80+ auto-generated Ada bindings from SDL3/SDL3_ttf/SDL3_image C headers. These are the reference for function signatures, types, and constants.
+1. **Check `bindings/` first** — it contains 80+ auto-generated Ada bindings from SDL3/SDL3_ttf C headers. These are the reference for function signatures, types, and constants.
 2. **Do not use the auto-generated bindings directly** — they have complex dependency chains (`stddef_h`, `SDL3_SDL_stdinc_h`, etc.) and raw C types.
 3. **Create or extend hand-crafted bindings in `src/adi-sdl*.ads`** — scan the relevant auto-generated file in `bindings/` for the function signature, then write a clean Ada binding in the appropriate `Adi.SDL.*` child package.
 4. **Follow the established binding pattern** documented in `docs/sdl_bindings.md`:
@@ -266,8 +266,7 @@ Existing hand-crafted binding modules:
 | `Adi.SDL.Mouse` | `adi-sdl-mouse.ads` | Mouse state, cursors |
 | `Adi.SDL.Surface` | `adi-sdl-surface.ads` | Pixel buffers |
 | `Adi.SDL.Pixelformat` | `adi-sdl-pixelformat.ads` | Pixel format constants |
-| `Adi.SDL.IO` | `adi-sdl-io.ads` | IO streams (memory) |
-| `Adi.SDL.Image` | `adi-sdl-image.ads` | Image file loading |
+| `Adi.SDL.IO` | `adi-sdl-io.ads` | IO streams (memory), whole files |
 | `Adi.SDL.Dialog` | `adi-sdl-dialog.ads` | Native file/folder dialogs |
 | `Adi.SDL.Filesystem` | `adi-sdl-filesystem.ads` | Base/pref/user paths, directory operations |
 | `Adi.SDL.Locale` | `adi-sdl-locale.ads` | Preferred locales |
@@ -332,7 +331,7 @@ examples/generated/   Auto-generated Ada from CSS and XML
 tools/                Code generators, MCP servers, and build scripts
 docs/                 Reference documentation
 config/               Per-profile and per-platform GPR/Ada configuration
-vendor/               Bundled third-party sources (json-ada, open-sans, rlottie)
+vendor/               Bundled third-party sources (json-ada, open-sans, rlottie, wuffada)
 wasm/                 WebAssembly port (project file, Makefile, site, reports)
 ```
 

@@ -3,16 +3,26 @@
 
 pragma Ada_2022;
 
-package body Adi.Bidi.Algorithm is
+package body Adi.Bidi.Algorithm with SPARK_Mode is
+
+   --  What is asserted here is for GNATprove: checked as it runs, it
+   --  would cost a paragraph's length at each character.
+   pragma Assertion_Policy
+     (Pre => Ignore, Post => Ignore, Assert => Ignore, Loop_Invariant => Ignore,
+      Loop_Variant => Ignore, Ghost => Ignore);
 
    type Natural_Array is array (Positive range <>) of Natural;
-   package Natural_Arrays is new Adi.Heap_Arrays (Natural, Natural_Array, 0);
+   package Work with SPARK_Mode => Off is
+      package Natural_Arrays is new Adi.Heap_Arrays (Natural, Natural_Array, 0);
+   end Work;
 
    function Class_Of (Code : Code_Point) return Bidi_Class is
       Lo : Natural := Ranges'First;
       Hi : Natural := Ranges'Last;
    begin
       while Lo <= Hi loop
+         pragma Loop_Invariant (Lo >= Ranges'First and then Hi <= Ranges'Last);
+         pragma Loop_Variant (Decreases => Hi - Lo);
          declare
             Mid : constant Positive := (Lo + Hi) / 2;
          begin
@@ -29,11 +39,15 @@ package body Adi.Bidi.Algorithm is
    end Class_Of;
 
    --  Code's entry in Brackets, 0 when it is no paired bracket.
-   function Bracket_Of (Code : Code_Point) return Natural is
+   function Bracket_Of (Code : Code_Point) return Natural
+   with Post => Bracket_Of'Result in 0 | Brackets'Range
+   is
       Lo : Natural := Brackets'First;
       Hi : Natural := Brackets'Last;
    begin
       while Lo <= Hi loop
+         pragma Loop_Invariant (Lo >= Brackets'First and then Hi <= Brackets'Last);
+         pragma Loop_Variant (Decreases => Hi - Lo);
          declare
             Mid : constant Positive := (Lo + Hi) / 2;
          begin
@@ -68,12 +82,77 @@ package body Adi.Bidi.Algorithm is
          when others           => ON);
 
    --  The least odd and the least even level above Lv.
-   function Next_Odd (Lv : Natural) return Natural is
+   function Next_Odd (Lv : Level) return Natural is
      (if Lv mod 2 = 1 then Lv + 2 else Lv + 1);
-   function Next_Even (Lv : Natural) return Natural is
+   function Next_Even (Lv : Level) return Natural is
      (if Lv mod 2 = 0 then Lv + 2 else Lv + 1);
 
-   --  One paragraph, B at most as its last character. Has_Codes: Codes
+   ---------------------------------------------------------------------------
+   --  What the steps of a paragraph hand each other, for GNATprove.
+   ---------------------------------------------------------------------------
+
+   --  A is indexed as Orig; A holds Count entries from 1.
+   function Covers (Orig : Class_Array; A : Natural_Array) return Boolean is
+     (A'First = Orig'First and then A'Last = Orig'Last);
+   function Holds (A : Natural_Array; Count : Natural) return Boolean is
+     (A'First = 1 and then A'Last >= Count);
+
+   --  BD9 as Match holds it: an initiator's PDI is after it, a PDI's
+   --  initiator before it.
+   function Matched (Orig : Class_Array; Match : Natural_Array) return Boolean is
+     (for all J in Orig'Range =>
+        (if Match (J) /= 0 then
+           (if Is_Isolate_Initiator (Orig (J)) then Match (J) in J + 1 .. Orig'Last
+            else Orig (J) = PDI and then Match (J) in Orig'First .. J - 1
+                 and then Is_Isolate_Initiator (Orig (Match (J))))))
+   with Ghost, Pre => Covers (Orig, Match) and then Orig'Last < Positive'Last;
+
+   --  X9 as K and Pos_In_K hold it.
+   function Kept
+     (Orig     : Class_Array;
+      K        : Natural_Array;
+      K_Len    : Natural;
+      Pos_In_K : Natural_Array) return Boolean
+   is
+     (K_Len <= Orig'Length
+      and then (for all J in 1 .. K_Len =>
+                  K (J) in Orig'Range and then Pos_In_K (K (J)) = J)
+      and then (for all A in 1 .. K_Len =>
+                  (for all B in 1 .. K_Len => (if A < B then K (A) < K (B))))
+      and then (for all X in Orig'Range =>
+                  (if not Is_Removed (Orig (X)) then
+                     Pos_In_K (X) in 1 .. K_Len and then K (Pos_In_K (X)) = X)))
+   with Ghost, Pre => Holds (K, Orig'Length) and then Covers (Orig, Pos_In_K);
+
+   --  X10 as the level runs hold it: they follow each other over
+   --  K (1 .. K_Len), and Run_Of names each character's.
+   function Runs_Tile
+     (K         : Natural_Array;
+      K_Len     : Positive;
+      Run_Start : Natural_Array;
+      Run_End   : Natural_Array;
+      Runs      : Natural;
+      Run_Of    : Natural_Array) return Boolean
+   is
+     (Runs in 1 .. K_Len
+      and then Run_Start (1) = 1 and then Run_End (Runs) = K_Len
+      and then (for all R in 1 .. Runs =>
+                  Run_Start (R) in 1 .. K_Len and then Run_End (R) in Run_Start (R) .. K_Len)
+      and then (for all R in 2 .. Runs => Run_Start (R) - 1 = Run_End (R - 1))
+      and then (for all A in 1 .. Runs =>
+                  (for all B in 1 .. Runs => (if A < B then Run_End (A) < Run_Start (B))))
+      and then (for all J in 1 .. K_Len =>
+                  Run_Of (K (J)) in 1 .. Runs
+                  and then J in Run_Start (Run_Of (K (J))) .. Run_End (Run_Of (K (J)))))
+   with Ghost,
+        Pre => Holds (K, K_Len) and then Holds (Run_Start, K_Len) and then Holds (Run_End, K_Len)
+               and then (for all J in 1 .. K_Len => K (J) in Run_Of'Range);
+
+   --  S is a sequence of characters of T.
+   function Names (S : Natural_Array; T : Class_Array) return Boolean is
+     (S'First >= 1 and then S'Last >= S'First and then S'Last < Positive'Last
+      and then (for all I in S'Range => S (I) in T'Range))
+   with Ghost;
 
    --  P2, P3 over From .. To: 1 when its first strong character is R
    --  or AL, 0 when L, Default with none. Isolates are passed over:
@@ -85,10 +164,16 @@ package body Adi.Bidi.Algorithm is
       Match    : Natural_Array;
       From, To : Integer;
       Default  : Level) return Level
+   with Pre => Covers (Orig, Match) and then Orig'Last < Positive'Last
+               and then From >= Orig'First and then To <= Orig'Last
+               and then Matched (Orig, Match),
+        Post => First_Strong_Level'Result in 0 | 1 | Default
    is
       I : Integer := From;
    begin
       while I <= To loop
+         pragma Loop_Invariant (I >= From);
+         pragma Loop_Variant (Increases => I);
          case Orig (I) is
             when L =>
                return 0;
@@ -113,6 +198,10 @@ package body Adi.Bidi.Algorithm is
      (Orig  : Class_Array;
       Match : in out Natural_Array;
       Stack : in out Natural_Array)
+   with Pre  => Covers (Orig, Match) and then Orig'Last < Positive'Last
+                and then Holds (Stack, Orig'Length)
+                and then (for all J in Match'Range => Match (J) = 0),
+        Post => Matched (Orig, Match)
    is
       Top : Natural := 0;
    begin
@@ -125,6 +214,12 @@ package body Adi.Bidi.Algorithm is
             Match (Stack (Top)) := I;
             Top := Top - 1;
          end if;
+         pragma Loop_Invariant
+           (Top <= I - Orig'First + 1
+            and then (for all J in 1 .. Top =>
+                        Stack (J) in Orig'First .. I
+                        and then Is_Isolate_Initiator (Orig (Stack (J))))
+            and then Matched (Orig, Match));
       end loop;
    end Match_Isolates;
 
@@ -135,6 +230,12 @@ package body Adi.Bidi.Algorithm is
       Para   : Level;
       T      : in out Class_Array;
       Levels : in out Level_Array)
+   with Pre  => Covers (Orig, Match) and then Orig'Last < Positive'Last
+                and then T'First = Orig'First and then T'Last = Orig'Last
+                and then Levels'First = Orig'First and then Levels'Last = Orig'Last
+                and then Matched (Orig, Match) and then Para <= 1
+                and then (for all X in Levels'Range => Levels (X) <= Max_Depth),
+        Post => (for all X in Levels'Range => Levels (X) <= Max_Depth)
    is
       type Override_Status is (Neutral, Override_L, Override_R);
       type Status_Entry is record
@@ -143,6 +244,8 @@ package body Adi.Bidi.Algorithm is
          Isolate  : Boolean := False;
       end record;
       Stack : array (1 .. Max_Depth + 2) of Status_Entry;
+      --  The isolate entries at or below each entry.
+      Isolates : array (1 .. Max_Depth + 2) of Natural := [others => 0] with Ghost;
       Depth : Positive := 1;
       Overflow_Isolates   : Natural := 0;
       Overflow_Embeddings : Natural := 0;
@@ -152,6 +255,7 @@ package body Adi.Bidi.Algorithm is
       begin
          Depth := Depth + 1;
          Stack (Depth) := (Lv, Override, Isolate);
+         Isolates (Depth) := Isolates (Depth - 1) + (if Isolate then 1 else 0);
       end Push;
 
       --  X6 and X5a-c: the type a character takes from the override
@@ -167,6 +271,18 @@ package body Adi.Bidi.Algorithm is
    begin
       Stack (1) := (Para, Neutral, False);
       for I in Orig'Range loop
+         pragma Loop_Invariant
+           (Depth <= Max_Depth + 1
+            and then (for all D in 1 .. Depth => Stack (D).Lv in D - 1 .. Max_Depth)
+            and then not Stack (1).Isolate and then Isolates (1) = 0
+            and then (for all D in 2 .. Depth =>
+                        Isolates (D) =
+                          Isolates (D - 1) + (if Stack (D).Isolate then 1 else 0))
+            and then (for all D in 1 .. Depth => Isolates (D) < D)
+            and then Valid_Isolates = Isolates (Depth)
+            and then Overflow_Isolates <= I - Orig'First
+            and then Overflow_Embeddings <= I - Orig'First
+            and then (for all X in Levels'Range => Levels (X) <= Max_Depth));
          case Orig (I) is
             when RLE | LRE | RLO | LRO =>
                Levels (I) := Stack (Depth).Lv;
@@ -219,6 +335,10 @@ package body Adi.Bidi.Algorithm is
                elsif Valid_Isolates > 0 then
                   Overflow_Embeddings := 0;
                   while not Stack (Depth).Isolate loop
+                     pragma Loop_Invariant
+                       (Depth <= Depth'Loop_Entry
+                        and then Isolates (Depth) = Valid_Isolates);
+                     pragma Loop_Variant (Decreases => Depth);
                      Depth := Depth - 1;
                   end loop;
                   Depth := Depth - 1;
@@ -256,7 +376,11 @@ package body Adi.Bidi.Algorithm is
      (Orig     : Class_Array;
       K        : in out Natural_Array;
       K_Len    : out Natural;
-      Pos_In_K : in out Natural_Array) is
+      Pos_In_K : in out Natural_Array)
+   with Pre  => Holds (K, Orig'Length) and then Covers (Orig, Pos_In_K)
+                and then Orig'Last < Positive'Last,
+        Post => Kept (Orig, K, K_Len, Pos_In_K)
+   is
    begin
       K_Len := 0;
       for I in Orig'Range loop
@@ -265,6 +389,15 @@ package body Adi.Bidi.Algorithm is
             K (K_Len) := I;
             Pos_In_K (I) := K_Len;
          end if;
+         pragma Loop_Invariant
+           (K_Len <= I - Orig'First + 1
+            and then (for all J in 1 .. K_Len =>
+                        K (J) in Orig'First .. I and then Pos_In_K (K (J)) = J)
+            and then (for all A in 1 .. K_Len =>
+                        (for all B in 1 .. K_Len => (if A < B then K (A) < K (B))))
+            and then (for all X in Orig'First .. I =>
+                        (if not Is_Removed (Orig (X)) then
+                           Pos_In_K (X) in 1 .. K_Len and then K (Pos_In_K (X)) = X)));
       end loop;
    end Keep_Characters;
 
@@ -279,11 +412,24 @@ package body Adi.Bidi.Algorithm is
       Run_Start : in out Natural_Array;
       Run_End   : in out Natural_Array;
       Runs      : out Natural;
-      Run_Of    : in out Natural_Array) is
+      Run_Of    : in out Natural_Array)
+   with Pre  => K_Len >= 1 and then Holds (K, K_Len)
+                and then Holds (Run_Start, K_Len) and then Holds (Run_End, K_Len)
+                and then Emb'First = Levels'First and then Emb'Last = Levels'Last
+                and then Run_Of'First = Levels'First and then Run_Of'Last = Levels'Last
+                and then (for all J in 1 .. K_Len => K (J) in Levels'Range)
+                and then (for all A in 1 .. K_Len =>
+                            (for all B in 1 .. K_Len => (if A < B then K (A) < K (B))))
+                and then (for all X in Emb'Range => Emb (X) <= Max_Depth)
+                and then (for all X in Levels'Range => Levels (X) <= Max_Depth),
+        Post => Runs_Tile (K, K_Len, Run_Start, Run_End, Runs, Run_Of)
+                and then (for all X in Emb'Range => Emb (X) <= Max_Depth)
+   is
    begin
       Runs := 0;
       for J in 1 .. K_Len loop
          Emb (K (J)) := Levels (K (J));
+         pragma Loop_Invariant (for all X in Emb'Range => Emb (X) <= Max_Depth);
       end loop;
       for J in 1 .. K_Len loop
          if J = 1 or else Emb (K (J)) /= Emb (K (J - 1)) then
@@ -292,15 +438,90 @@ package body Adi.Bidi.Algorithm is
          end if;
          Run_End (Runs) := J;
          Run_Of (K (J)) := Runs;
+         pragma Loop_Invariant
+           (Runs in 1 .. J
+            and then Run_Start (1) = 1 and then Run_End (Runs) = J
+            and then (for all R in 1 .. Runs =>
+                        Run_Start (R) in 1 .. J and then Run_End (R) in Run_Start (R) .. J)
+            and then (for all R in 2 .. Runs => Run_Start (R) - 1 = Run_End (R - 1))
+            and then (for all A in 1 .. Runs =>
+                        (for all B in 1 .. Runs => (if A < B then Run_End (A) < Run_Start (B))))
+            and then (for all X in 1 .. J =>
+                        Run_Of (K (X)) in 1 .. Runs
+                        and then X in Run_Start (Run_Of (K (X))) .. Run_End (Run_Of (K (X)))));
       end loop;
    end Level_Runs;
 
-   --  BD13: the isolating run sequence of each level run, Seqs of
-   --  them, and each one's length.
+   --  The sum of A (1 .. N), and what it takes to follow it.
+   function Sum_To (A : Natural_Array; N : Natural) return Long_Long_Integer is
+     (if N = 0 then 0 else Sum_To (A, N - 1) + Long_Long_Integer (A (N)))
+   with Ghost,
+        Pre  => Holds (A, N),
+        Post => Sum_To'Result in 0 .. Long_Long_Integer (N) * Long_Long_Integer (Natural'Last),
+        Subprogram_Variant => (Decreases => N);
+
+   procedure Sum_Of_Zeros (A : Natural_Array; N : Natural)
+   with Ghost,
+        Pre  => Holds (A, N) and then (for all X in 1 .. N => A (X) = 0),
+        Post => Sum_To (A, N) = 0,
+        Subprogram_Variant => (Decreases => N)
+   is
+   begin
+      if N > 0 then
+         Sum_Of_Zeros (A, N - 1);
+      end if;
+   end Sum_Of_Zeros;
+
+   procedure Sum_Of_Same (A, B : Natural_Array; N : Natural)
+   with Ghost,
+        Pre  => Holds (A, N) and then Holds (B, N)
+                and then (for all X in 1 .. N => A (X) = B (X)),
+        Post => Sum_To (A, N) = Sum_To (B, N),
+        Subprogram_Variant => (Decreases => N)
+   is
+   begin
+      if N > 0 then
+         Sum_Of_Same (A, B, N - 1);
+      end if;
+   end Sum_Of_Same;
+
+   --  B is A with D more at I.
+   procedure Sum_Of_More (A, B : Natural_Array; N : Natural; I : Positive; D : Natural)
+   with Ghost,
+        Pre  => Holds (A, N) and then Holds (B, N) and then I <= N
+                and then (for all X in 1 .. N => (if X /= I then A (X) = B (X)))
+                and then B (I) >= A (I) and then B (I) - A (I) = D,
+        Post => Sum_To (B, N) = Sum_To (A, N) + Long_Long_Integer (D),
+        Subprogram_Variant => (Decreases => N)
+   is
+   begin
+      if N > I then
+         Sum_Of_More (A, B, N - 1, I, D);
+      else
+         Sum_Of_Same (A, B, N - 1);
+      end if;
+   end Sum_Of_More;
+
+   procedure Sum_Grows (A : Natural_Array; M, N : Natural)
+   with Ghost,
+        Pre  => Holds (A, N) and then M <= N,
+        Post => Sum_To (A, M) <= Sum_To (A, N),
+        Subprogram_Variant => (Decreases => N)
+   is
+   begin
+      if M < N then
+         Sum_Grows (A, M, N - 1);
+      end if;
+   end Sum_Grows;
+
+   --  BD13: the isolating run sequence of each level run, Seqs of them;
+   --  then the characters of each sequence, in order: those of sequence
+   --  S are Chars (Seq_Off (S) + 1 .. Seq_Off (S) + Seq_Len (S)).
    procedure Run_Sequences
      (Orig      : Class_Array;
       Match     : Natural_Array;
       K         : Natural_Array;
+      K_Len     : Positive;
       Pos_In_K  : Natural_Array;
       Run_Of    : Natural_Array;
       Run_Start : Natural_Array;
@@ -308,15 +529,49 @@ package body Adi.Bidi.Algorithm is
       Runs      : Natural;
       Seq_Of    : in out Natural_Array;
       Seqs      : out Natural;
-      Seq_Len   : in out Natural_Array) is
+      Seq_Len   : in out Natural_Array;
+      Seq_Off   : in out Natural_Array;
+      Fill      : in out Natural_Array;
+      Chars     : in out Natural_Array)
+   with Pre  => Covers (Orig, Match) and then Orig'Last < Positive'Last
+                and then Covers (Orig, Pos_In_K) and then Covers (Orig, Run_Of)
+                and then Holds (K, Orig'Length) and then K_Len <= Orig'Length
+                and then Holds (Run_Start, K_Len) and then Holds (Run_End, K_Len)
+                and then Holds (Seq_Of, K_Len) and then Holds (Seq_Len, K_Len)
+                and then Holds (Seq_Off, K_Len) and then Holds (Fill, K_Len)
+                and then Holds (Chars, K_Len)
+                and then Matched (Orig, Match)
+                and then Kept (Orig, K, K_Len, Pos_In_K)
+                and then Runs_Tile (K, K_Len, Run_Start, Run_End, Runs, Run_Of)
+                and then (for all X in 1 .. K_Len => Seq_Len (X) = 0),
+        Post => Seqs in 1 .. K_Len
+                and then (for all X in 1 .. Seqs =>
+                            Seq_Len (X) >= 1 and then Seq_Off (X) <= K_Len - Seq_Len (X))
+                and then (for all X in 1 .. K_Len =>
+                            Chars (X) in Orig'Range
+                            and then Pos_In_K (Chars (X)) in 1 .. K_Len)
+   is
+      --  Where each run's characters start within its sequence.
+      Run_Off : Natural_Array (1 .. Runs) := [others => 0] with Ghost;
+      --  Seq_Len before a run is added to it.
+      Before  : Natural_Array := Seq_Len with Ghost;
+      Next    : Natural := 0;
    begin
       Seqs := 0;
+      Sum_Of_Zeros (Seq_Len, K_Len);
       for R_Index in 1 .. Runs loop
          declare
             First_C : constant Positive := K (Run_Start (R_Index));
             Opener  : constant Natural :=
               (if Orig (First_C) = PDI then Match (First_C) else 0);
          begin
+            Before := Seq_Len;
+            pragma Assert
+              (if Opener /= 0 then
+                 Pos_In_K (Opener) in 1 .. K_Len
+                 and then K (Pos_In_K (Opener)) = Opener
+                 and then Pos_In_K (Opener) < Run_Start (R_Index));
+            pragma Assert (if Opener /= 0 then Run_Of (Opener) in 1 .. R_Index - 1);
             if Opener /= 0
               and then Pos_In_K (Opener) = Run_End (Run_Of (Opener))
             then
@@ -325,47 +580,72 @@ package body Adi.Bidi.Algorithm is
                Seqs := Seqs + 1;
                Seq_Of (R_Index) := Seqs;
             end if;
+            Run_Off (R_Index) := Seq_Len (Seq_Of (R_Index));
             Seq_Len (Seq_Of (R_Index)) :=
-              Seq_Len (Seq_Of (R_Index)) + Run_End (R_Index) - Run_Start (R_Index) + 1;
+              Seq_Len (Seq_Of (R_Index)) + (Run_End (R_Index) - Run_Start (R_Index) + 1);
+            Sum_Of_More
+              (Before, Seq_Len, K_Len, Seq_Of (R_Index),
+               Run_End (R_Index) - Run_Start (R_Index) + 1);
          end;
+         pragma Loop_Invariant
+           (Seqs in 1 .. R_Index
+            and then (for all X in 1 .. R_Index => Seq_Of (X) in 1 .. Seqs)
+            and then (for all X in 1 .. Seqs => Seq_Len (X) >= 1)
+            and then (for all X in 1 .. K_Len => Seq_Len (X) <= Run_End (R_Index))
+            and then Sum_To (Seq_Len, K_Len) = Long_Long_Integer (Run_End (R_Index))
+            and then (for all X in 1 .. R_Index =>
+                        Run_Off (X) <= Seq_Len (Seq_Of (X)) - (Run_End (X) - Run_Start (X) + 1))
+            and then (for all A in 1 .. R_Index =>
+                        (for all B in 1 .. R_Index =>
+                           (if A < B and then Seq_Of (A) = Seq_Of (B) then
+                              Run_Off (A) + (Run_End (A) - Run_Start (A) + 1) <= Run_Off (B)))));
       end loop;
-   end Run_Sequences;
 
-   --  The characters of each sequence, in order: those of sequence S
-   --  are Chars (Seq_Off (S) + 1 .. Seq_Off (S) + Seq_Len (S)). Fill is
-   --  as long as there are sequences.
-   procedure Sequence_Characters
-     (K         : Natural_Array;
-      Run_Start : Natural_Array;
-      Run_End   : Natural_Array;
-      Runs      : Natural;
-      Seq_Of    : Natural_Array;
-      Seqs      : Natural;
-      Seq_Len   : Natural_Array;
-      Seq_Off   : in out Natural_Array;
-      Fill      : in out Natural_Array;
-      Chars     : in out Natural_Array)
-   is
-      Next : Natural := 0;
-   begin
       for S_Index in 1 .. Seqs loop
+         Sum_Grows (Seq_Len, S_Index, K_Len);
          Seq_Off (S_Index) := Next;
          Fill (S_Index) := Next;
          Next := Next + Seq_Len (S_Index);
+         pragma Loop_Invariant
+           (Long_Long_Integer (Next) = Sum_To (Seq_Len, S_Index)
+            and then Next <= K_Len
+            and then (for all X in 1 .. S_Index =>
+                        Fill (X) = Seq_Off (X) and then Seq_Off (X) <= Next - Seq_Len (X)));
       end loop;
+
+      --  Every entry names a character kept, whatever the loop below
+      --  leaves of it.
+      Chars (1 .. K_Len) := K (1 .. K_Len);
       for R_Index in 1 .. Runs loop
+         pragma Loop_Invariant
+           ((for all X in 1 .. Seqs =>
+               Fill (X) in Seq_Off (X) .. Seq_Off (X) + Seq_Len (X))
+            and then (for all X in R_Index .. Runs =>
+                        Fill (Seq_Of (X)) - Seq_Off (Seq_Of (X)) <= Run_Off (X))
+            and then (for all X in 1 .. K_Len =>
+                        Chars (X) in Orig'Range
+                        and then Pos_In_K (Chars (X)) in 1 .. K_Len));
          for J in Run_Start (R_Index) .. Run_End (R_Index) loop
             Fill (Seq_Of (R_Index)) := Fill (Seq_Of (R_Index)) + 1;
             Chars (Fill (Seq_Of (R_Index))) := K (J);
+            pragma Loop_Invariant
+              (Fill (Seq_Of (R_Index)) =
+                 Fill'Loop_Entry (Seq_Of (R_Index)) + (J - Run_Start (R_Index) + 1)
+               and then (for all X in 1 .. K_Len =>
+                           (if X /= Seq_Of (R_Index) then Fill (X) = Fill'Loop_Entry (X)))
+               and then (for all X in 1 .. K_Len =>
+                           Chars (X) in Orig'Range
+                           and then Pos_In_K (Chars (X)) in 1 .. K_Len));
          end loop;
       end loop;
-   end Sequence_Characters;
+   end Run_Sequences;
 
    --  W1 to W7 over the sequence S, whose sos is Sos.
    procedure Weak_Types
      (S   : Natural_Array;
       Sos : Bidi_Class;
       T   : in out Class_Array)
+   with Pre => Names (S, T)
    is
       M  : constant Positive := S'Last;
       SF : constant Positive := S'First;
@@ -427,11 +707,15 @@ package body Adi.Bidi.Algorithm is
          I : Natural := SF;
       begin
          while I <= M loop
+            pragma Loop_Invariant (I >= SF);
+            pragma Loop_Variant (Increases => I);
             if T (S (I)) = ET then
                declare
                   J : Natural := I;
                begin
                   while J < M and then T (S (J + 1)) = ET loop
+                     pragma Loop_Invariant (J >= I);
+                     pragma Loop_Variant (Increases => J);
                      J := J + 1;
                   end loop;
                   if (I > SF and then T (S (I - 1)) = EN)
@@ -481,6 +765,10 @@ package body Adi.Bidi.Algorithm is
       T          : in out Class_Array;
       Pair_Open  : in out Natural_Array;
       Pair_Close : in out Natural_Array)
+   with Pre => Names (S, T)
+               and then Orig'First = T'First and then Orig'Last = T'Last
+               and then Codes'First = T'First and then Codes'Last = T'Last
+               and then Holds (Pair_Open, S'Length) and then Holds (Pair_Close, S'Length)
    is
       M  : constant Positive := S'Last;
       SF : constant Positive := S'First;
@@ -494,6 +782,12 @@ package body Adi.Bidi.Algorithm is
    begin
       Scan :
       for I in S'Range loop
+         pragma Loop_Invariant
+           (Pairs <= I - SF and then Top <= Max_Bracket_Depth
+            and then (for all P in 1 .. Pairs =>
+                        Pair_Open (P) in SF .. I - 1
+                        and then Pair_Close (P) in 0 | Pair_Open (P) + 1 .. M)
+            and then (for all D in 1 .. Top => Openers (D).Slot in 1 .. Pairs));
          if T (S (I)) = ON then
             declare
                Br : constant Natural := Bracket_Of (Codes (S (I)));
@@ -509,6 +803,11 @@ package body Adi.Bidi.Algorithm is
                   Openers (Top) := (Brackets (Br).Key, Pairs);
                else
                   for D in reverse 1 .. Top loop
+                     pragma Loop_Invariant
+                       (Top = Top'Loop_Entry
+                        and then (for all P in 1 .. Pairs =>
+                                    Pair_Open (P) in SF .. I - 1
+                                    and then Pair_Close (P) in 0 | Pair_Open (P) + 1 .. M));
                      if Openers (D).Key = Brackets (Br).Key then
                         Pair_Close (Openers (D).Slot) := I;
                         Top := D - 1;
@@ -526,17 +825,23 @@ package body Adi.Bidi.Algorithm is
          Ctx_Pos    : Natural := SF - 1;
          Ctx_Strong : Bidi_Class := Sos;
 
-         procedure Set_Pair (Pos : Positive; Dir : Bidi_Class) is
+         procedure Set_Pair (Pos : Positive; Dir : Bidi_Class)
+         with Pre => Names (S, T) and then Pos in SF .. M
+                     and then Orig'First = T'First and then Orig'Last = T'Last
+         is
             J : Natural := Pos + 1;
          begin
             T (S (Pos)) := Dir;
             while J <= M and then Orig (S (J)) = NSM loop
+               pragma Loop_Invariant (J > Pos);
+               pragma Loop_Variant (Increases => J);
                T (S (J)) := Dir;
                J := J + 1;
             end loop;
          end Set_Pair;
       begin
          for P in 1 .. Pairs loop
+            pragma Loop_Invariant (Ctx_Pos in SF - 1 .. M);
             if Pair_Close (P) /= 0 then
                declare
                   O        : constant Positive := Pair_Open (P);
@@ -561,6 +866,8 @@ package body Adi.Bidi.Algorithm is
                      Dir := E_Dir;
                   elsif Opposite then
                      while Ctx_Pos < O - 1 loop
+                        pragma Loop_Invariant (Ctx_Pos >= SF - 1);
+                        pragma Loop_Variant (Increases => Ctx_Pos);
                         Ctx_Pos := Ctx_Pos + 1;
                         if Strong_Of (T (S (Ctx_Pos))) /= ON then
                            Ctx_Strong := Strong_Of (T (S (Ctx_Pos)));
@@ -583,12 +890,15 @@ package body Adi.Bidi.Algorithm is
      (S               : Natural_Array;
       Sos, Eos, E_Dir : Bidi_Class;
       T               : in out Class_Array)
+   with Pre => Names (S, T)
    is
       M  : constant Positive := S'Last;
       SF : constant Positive := S'First;
       I : Natural := SF;
    begin
       while I <= M loop
+         pragma Loop_Invariant (I >= SF);
+         pragma Loop_Variant (Increases => I);
          if Is_NI (T (S (I))) then
             declare
                J      : Natural := I;
@@ -596,6 +906,8 @@ package body Adi.Bidi.Algorithm is
                After  : Bidi_Class;
             begin
                while J < M and then Is_NI (T (S (J + 1))) loop
+                  pragma Loop_Invariant (J >= I);
+                  pragma Loop_Variant (Increases => J);
                   J := J + 1;
                end loop;
                Before := (if I = SF then Sos else Strong_Of (T (S (I - 1))));
@@ -616,7 +928,10 @@ package body Adi.Bidi.Algorithm is
      (S      : Natural_Array;
       Lv     : Level;
       T      : Class_Array;
-      Levels : in out Level_Array) is
+      Levels : in out Level_Array)
+   with Pre => Names (S, T) and then Lv <= Max_Depth
+               and then Levels'First = T'First and then Levels'Last = T'Last
+   is
    begin
       for I in S'Range loop
          declare
@@ -650,6 +965,17 @@ package body Adi.Bidi.Algorithm is
       Levels     : in out Level_Array;
       Pair_Open  : in out Natural_Array;
       Pair_Close : in out Natural_Array)
+   with Pre => Names (S, T)
+               and then Orig'First = T'First and then Orig'Last = T'Last
+               and then Levels'First = T'First and then Levels'Last = T'Last
+               and then (if Has_Codes then
+                           Codes'First = T'First and then Codes'Last = T'Last)
+               and then Covers (Orig, Pos_In_K) and then Covers (Orig, Emb)
+               and then Holds (K, K_Len)
+               and then (for all J in 1 .. K_Len => K (J) in Orig'Range)
+               and then (for all I in S'Range => Pos_In_K (S (I)) in 1 .. K_Len)
+               and then (for all X in Emb'Range => Emb (X) <= Max_Depth)
+               and then Holds (Pair_Open, S'Length) and then Holds (Pair_Close, S'Length)
    is
       M     : constant Positive := S'Last;
       SF    : constant Positive := S'First;
@@ -676,33 +1002,61 @@ package body Adi.Bidi.Algorithm is
       Implicit_Levels (S, Lv, T, Levels);
    end Resolve_Sequence;
 
-   procedure Resolve_Paragraph
-     (Orig      : Class_Array;
-      Has_Codes : Boolean;
-      Codes     : Code_Array;
-      Direction : Paragraph_Direction;
-      Levels    : out Level_Array;
-      Para      : out Level)
-   is
-      F    : constant Positive := Orig'First;
-      Last : constant Natural := Orig'Last;
-      N    : constant Natural := Orig'Length;
+   --  What Resolve_In asks of its caller is checked as it runs: the
+   --  caller is outside SPARK.
+   pragma Assertion_Policy (Pre => Check);
 
-      T_H       : Class_Arrays.Holder (F, Last);
-      T         : Class_Array renames T_H.Data.all;
+   --  One paragraph, B at most as its last character. Has_Codes: Codes
+   --  holds its code points, indexed as Orig, for bracket pairs. The
+   --  arrays after Para are its working storage: T to Emb indexed as
+   --  Orig, the others from 1 and as long, all the numbers zero.
+   procedure Resolve_In
+     (Orig       : Class_Array;
+      Has_Codes  : Boolean;
+      Codes      : Code_Array;
+      Direction  : Paragraph_Direction;
+      Levels     : out Level_Array;
+      Para       : out Level;
+      T          : in out Class_Array;
       --  An isolate initiator's matching PDI and a PDI's initiator.
-      Match_H   : Natural_Arrays.Holder (F, Last);
-      Match     : Natural_Array renames Match_H.Data.all;
-      --  The characters X9 keeps, in order; each kept one's place among
-      --  them and its level run.
-      K_H       : Natural_Arrays.Holder (1, N);
-      K         : Natural_Array renames K_H.Data.all;
-      K_Len     : Natural;
-      Pos_H     : Natural_Arrays.Holder (F, Last);
-      Pos_In_K  : Natural_Array renames Pos_H.Data.all;
-      Run_Of_H  : Natural_Arrays.Holder (F, Last);
-      Run_Of    : Natural_Array renames Run_Of_H.Data.all;
-
+      Match      : in out Natural_Array;
+      --  Each kept character's place among them and its level run.
+      Pos_In_K   : in out Natural_Array;
+      Run_Of     : in out Natural_Array;
+      --  The explicit levels.
+      Emb        : in out Natural_Array;
+      --  BD9's open isolates; then where each sequence is filled to.
+      Stack      : in out Natural_Array;
+      --  The characters X9 keeps, in order.
+      K          : in out Natural_Array;
+      --  The level runs; then, the sequences made, the bracket pairs of
+      --  one sequence, in the order of their opening brackets.
+      Run_Start  : in out Natural_Array;
+      Run_End    : in out Natural_Array;
+      Seq_Of     : in out Natural_Array;
+      Seq_Len    : in out Natural_Array;
+      Seq_Off    : in out Natural_Array;
+      Chars      : in out Natural_Array)
+   with Pre => Orig'First > 0 and then Orig'Last < Positive'Last
+               and then Levels'First = Orig'First and then Levels'Last = Orig'Last
+               and then (if Has_Codes then
+                           Codes'First = Orig'First and then Codes'Last = Orig'Last)
+               and then T'First = Orig'First and then T'Last = Orig'Last
+               and then Covers (Orig, Match) and then Covers (Orig, Pos_In_K)
+               and then Covers (Orig, Run_Of) and then Covers (Orig, Emb)
+               and then Holds (Stack, Orig'Length) and then Holds (K, Orig'Length)
+               and then Holds (Run_Start, Orig'Length) and then Holds (Run_End, Orig'Length)
+               and then Holds (Seq_Of, Orig'Length) and then Holds (Seq_Len, Orig'Length)
+               and then Holds (Seq_Off, Orig'Length) and then Holds (Chars, Orig'Length)
+               and then (for all X in Orig'Range => Match (X) = 0 and then Emb (X) = 0)
+               and then (for all X in 1 .. Orig'Length => Seq_Len (X) = 0)
+   is
+      F     : constant Positive := Orig'First;
+      Last  : constant Integer := Orig'Last;
+      N     : constant Natural := Orig'Length;
+      K_Len : Natural;
+      Runs  : Natural;
+      Seqs  : Natural;
    begin
       Levels := [others => 0];
       Para := 0;
@@ -712,66 +1066,27 @@ package body Adi.Bidi.Algorithm is
       for I in Orig'Range loop
          T (I) := Orig (I);
       end loop;
-      declare
-         Stack_H : Natural_Arrays.Holder (1, N);
-      begin
-         Match_Isolates (Orig, Match, Stack_H.Data.all);
-      end;
 
+      Match_Isolates (Orig, Match, Stack);
       Para :=
         (case Direction is
             when Given_LTR => 0,
             when Given_RTL => 1,
             when Auto      => First_Strong_Level (Orig, Match, F, Last, 0));
-
       Explicit_Levels (Orig, Match, Para, T, Levels);
       Keep_Characters (Orig, K, K_Len, Pos_In_K);
 
       if K_Len > 0 then
-         --  X10: level runs, then isolating run sequences (BD13).
-         declare
-            Run_Start_H : Natural_Arrays.Holder (1, K_Len);
-            Run_Start   : Natural_Array renames Run_Start_H.Data.all;
-            Run_End_H   : Natural_Arrays.Holder (1, K_Len);
-            Run_End     : Natural_Array renames Run_End_H.Data.all;
-            Runs        : Natural;
-            Seq_Of_H    : Natural_Arrays.Holder (1, K_Len);
-            Seq_Of      : Natural_Array renames Seq_Of_H.Data.all;
-            Seqs        : Natural;
-            Seq_Len_H   : Natural_Arrays.Holder (1, K_Len);
-            Seq_Len     : Natural_Array renames Seq_Len_H.Data.all;
-            Seq_Off_H   : Natural_Arrays.Holder (1, K_Len);
-            Seq_Off     : Natural_Array renames Seq_Off_H.Data.all;
-            Chars_H     : Natural_Arrays.Holder (1, K_Len);
-            Chars       : Natural_Array renames Chars_H.Data.all;
-            --  Bracket pairs of one sequence, in the order of their
-            --  opening brackets; shared by the sequences.
-            Open_H      : Natural_Arrays.Holder (1, K_Len);
-            Pair_Open   : Natural_Array renames Open_H.Data.all;
-            Close_H     : Natural_Arrays.Holder (1, K_Len);
-            Pair_Close  : Natural_Array renames Close_H.Data.all;
-            --  The explicit levels, which sos and eos read while the
-            --  implicit ones are written over Levels.
-            Emb_H       : Natural_Arrays.Holder (F, Last);
-            Emb         : Natural_Array renames Emb_H.Data.all;
-         begin
-            Level_Runs (K, K_Len, Levels, Emb, Run_Start, Run_End, Runs, Run_Of);
-            Run_Sequences
-              (Orig, Match, K, Pos_In_K, Run_Of, Run_Start, Run_End, Runs, Seq_Of, Seqs, Seq_Len);
-            declare
-               Fill_H : Natural_Arrays.Holder (1, Seqs);
-            begin
-               Sequence_Characters
-                 (K, Run_Start, Run_End, Runs, Seq_Of, Seqs, Seq_Len, Seq_Off,
-                  Fill_H.Data.all, Chars);
-            end;
-            for S_Index in 1 .. Seqs loop
-               Resolve_Sequence
-                 (Orig, Has_Codes, Codes,
-                  Chars (Seq_Off (S_Index) + 1 .. Seq_Off (S_Index) + Seq_Len (S_Index)),
-                  K, K_Len, Pos_In_K, Emb, Para, T, Levels, Pair_Open, Pair_Close);
-            end loop;
-         end;
+         Level_Runs (K, K_Len, Levels, Emb, Run_Start, Run_End, Runs, Run_Of);
+         Run_Sequences
+           (Orig, Match, K, K_Len, Pos_In_K, Run_Of, Run_Start, Run_End, Runs,
+            Seq_Of, Seqs, Seq_Len, Seq_Off, Stack, Chars);
+         for S_Index in 1 .. Seqs loop
+            Resolve_Sequence
+              (Orig, Has_Codes, Codes,
+               Chars (Seq_Off (S_Index) + 1 .. Seq_Off (S_Index) + Seq_Len (S_Index)),
+               K, K_Len, Pos_In_K, Emb, Para, T, Levels, Run_Start, Run_End);
+         end loop;
       end if;
 
       --  What X9 removed takes the level before it.
@@ -780,6 +1095,41 @@ package body Adi.Bidi.Algorithm is
             Levels (I) := (if I > F then Levels (I - 1) else Para);
          end if;
       end loop;
+   end Resolve_In;
+
+   --  Resolve_In with its storage on the heap, released as it leaves.
+   procedure Resolve_Paragraph
+     (Orig      : Class_Array;
+      Has_Codes : Boolean;
+      Codes     : Code_Array;
+      Direction : Paragraph_Direction;
+      Levels    : out Level_Array;
+      Para      : out Level)
+   with Pre => Orig'First > 0 and then Orig'Last < Positive'Last
+               and then Levels'First = Orig'First and then Levels'Last = Orig'Last
+               and then (if Has_Codes then
+                           Codes'First = Orig'First and then Codes'Last = Orig'Last);
+
+   procedure Resolve_Paragraph
+     (Orig      : Class_Array;
+      Has_Codes : Boolean;
+      Codes     : Code_Array;
+      Direction : Paragraph_Direction;
+      Levels    : out Level_Array;
+      Para      : out Level)
+   with SPARK_Mode => Off
+   is
+      subtype As_Orig is Work.Natural_Arrays.Holder (Orig'First, Orig'Last);
+      subtype As_Long is Work.Natural_Arrays.Holder (1, Orig'Length);
+      T : Class_Arrays.Holder (Orig'First, Orig'Last);
+      Match, Pos_In_K, Run_Of, Emb : As_Orig;
+      Stack, K, Run_Start, Run_End, Seq_Of, Seq_Len, Seq_Off, Chars : As_Long;
+   begin
+      Resolve_In
+        (Orig, Has_Codes, Codes, Direction, Levels, Para, T.Data.all,
+         Match.Data.all, Pos_In_K.Data.all, Run_Of.Data.all, Emb.Data.all,
+         Stack.Data.all, K.Data.all, Run_Start.Data.all, Run_End.Data.all,
+         Seq_Of.Data.all, Seq_Len.Data.all, Seq_Off.Data.all, Chars.Data.all);
    end Resolve_Paragraph;
 
    --  P1: each paragraph, ended by B or the text's end, on its own.
@@ -790,16 +1140,25 @@ package body Adi.Bidi.Algorithm is
       Direction : Paragraph_Direction;
       Levels    : out Level_Array;
       Para      : out Level)
+   with Pre => Levels'First = Orig'First and then Levels'Last = Orig'Last
+               and then Orig'Last < Positive'Last
+               and then (if Has_Codes then
+                           Codes'First = Orig'First and then Codes'Last = Orig'Last)
    is
-      First : Positive := Orig'First;
+      First : Integer := Orig'First;
       P     : Level;
    begin
+      Levels := [others => 0];
       Para := (if Direction = Given_RTL then 1 else 0);
       while First <= Orig'Last loop
+         pragma Loop_Invariant (First >= Orig'First);
+         pragma Loop_Variant (Increases => First);
          declare
             Last : Natural := First;
          begin
             while Last < Orig'Last and then Orig (Last) /= B loop
+               pragma Loop_Invariant (Last >= First);
+               pragma Loop_Variant (Increases => Last);
                Last := Last + 1;
             end loop;
             Resolve_Paragraph
@@ -814,19 +1173,34 @@ package body Adi.Bidi.Algorithm is
       end loop;
    end Resolve_Text;
 
-   procedure Resolve
+   --  Resolve, Classes its working storage, as long as Codes.
+   procedure Resolve_Codes
      (Codes     : Code_Array;
+      Classes   : in out Class_Array;
       Direction : Paragraph_Direction;
       Levels    : out Level_Array;
       Para      : out Level)
+   with Pre => Levels'First = Codes'First and then Levels'Last = Codes'Last
+               and then Classes'First = Codes'First and then Classes'Last = Codes'Last
+               and then Codes'Last < Positive'Last
    is
-      Classes_H : Class_Arrays.Holder (Codes'First, Codes'Last);
-      Classes   : Class_Array renames Classes_H.Data.all;
    begin
       for I in Codes'Range loop
          Classes (I) := Class_Of (Codes (I));
       end loop;
       Resolve_Text (Classes, True, Codes, Direction, Levels, Para);
+   end Resolve_Codes;
+
+   procedure Resolve
+     (Codes     : Code_Array;
+      Direction : Paragraph_Direction;
+      Levels    : out Level_Array;
+      Para      : out Level)
+   with SPARK_Mode => Off
+   is
+      Classes : Class_Arrays.Holder (Codes'First, Codes'Last);
+   begin
+      Resolve_Codes (Codes, Classes.Data.all, Direction, Levels, Para);
    end Resolve;
 
    procedure Resolve_Classes
@@ -868,12 +1242,15 @@ package body Adi.Bidi.Algorithm is
       Highest   : Level := 0;
       Least_Odd : Level := Level'Last;
    begin
-      for I in Levels'Range loop
+      for I in Order'Range loop
          Order (I) := I;
          Highest := Level'Max (Highest, Levels (I));
          if Levels (I) mod 2 = 1 then
             Least_Odd := Level'Min (Least_Odd, Levels (I));
          end if;
+         pragma Loop_Invariant
+           (for all X in Order'First .. I =>
+              Order (X)'Initialized and then Order (X) in Levels'Range);
       end loop;
       --  Without an odd level every run is turned around an even number
       --  of times: the order stays.
@@ -881,15 +1258,24 @@ package body Adi.Bidi.Algorithm is
          return;
       end if;
       for Lv in reverse Least_Odd .. Highest loop
+         pragma Loop_Invariant
+           (Order'Initialized
+            and then (for all X in Order'Range => Order (X) in Levels'Range));
          declare
             I : Natural := Order'First;
          begin
             while I <= Order'Last loop
+               pragma Loop_Invariant
+                 (I >= Order'First and then Order'Initialized
+                  and then (for all X in Order'Range => Order (X) in Levels'Range));
+               pragma Loop_Variant (Increases => I);
                if Levels (Order (I)) >= Lv then
                   declare
                      J : Natural := I;
                   begin
                      while J < Order'Last and then Levels (Order (J + 1)) >= Lv loop
+                        pragma Loop_Invariant (J >= I);
+                        pragma Loop_Variant (Increases => J);
                         J := J + 1;
                      end loop;
                      declare
@@ -897,6 +1283,10 @@ package body Adi.Bidi.Algorithm is
                         Z : Natural := J;
                      begin
                         while A < Z loop
+                           pragma Loop_Invariant
+                             (A >= I and then Z <= J and then Order'Initialized
+                              and then (for all X in Order'Range => Order (X) in Levels'Range));
+                           pragma Loop_Variant (Decreases => Z - A);
                            declare
                               Swap : constant Positive := Order (A);
                            begin

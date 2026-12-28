@@ -5,14 +5,16 @@ pragma Ada_2022;
 
 with Adi.UTF8;
 
-package body Adi.Line_Breaks is
+package body Adi.Line_Breaks with SPARK_Mode is
 
    --  The code point at I and the index of its last byte; a malformed
    --  byte is a character of its own.
-   procedure Decode (Text : String; I : Positive; Code : out Natural; Last : out Positive) is
+   procedure Decode (Text : String; I : Positive; Code : out Natural; Last : out Positive)
+   with Pre => I in Text'Range, Post => Last in I .. Text'Last
+   is
       Len : constant Positive := UTF8.Sequence_Length (Text (I));
    begin
-      Last := (if I + Len - 1 > Text'Last then I else I + Len - 1);
+      Last := (if Len - 1 > Text'Last - I then I else I + (Len - 1));
       Code := (if Last = I then Character'Pos (Text (I)) else UTF8.Code_Of (Text, I, Len));
    end Decode;
 
@@ -90,6 +92,8 @@ package body Adi.Line_Breaks is
       end if;
       Decode (Text, From, Code, Last);
       while Last < Text'Last loop
+         pragma Loop_Invariant (Last >= From);
+         pragma Loop_Variant (Increases => Last);
          Decode (Text, Last + 1, Next_Code, Next_Last);
          if (Is_Ideographic (Code) or else Is_Ideographic (Next_Code)
              or else Breaks_After_Dash (Before, Code, Next_Code))
@@ -106,7 +110,7 @@ package body Adi.Line_Breaks is
    end Next_Break;
 
    function Glues_Atomic (Text : String; Before : Boolean) return Boolean is
-      I    : Natural := (if Before then Text'Last else Text'First);
+      I    : Integer := (if Before then Text'Last else Text'First);
       Code : Natural;
       Last : Positive;
    begin

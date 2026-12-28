@@ -11,7 +11,8 @@ pragma Ada_2022;
 --  No heap and no secondary stack: the whole unit carries the
 --  restrictions.
 package Adi.Line_Breaks
-  with Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations)
+  with SPARK_Mode, Always_Terminates,
+       Local_Restrictions => (No_Secondary_Stack, No_Heap_Allocations)
 is
 
    --  Text holds a place it may break without a space. Text without a
@@ -20,7 +21,9 @@ is
 
    --  The last byte of the first character from From that Text may break
    --  after; 0 when none before its end.
-   function Next_Break (Text : String; From : Positive) return Natural;
+   function Next_Break (Text : String; From : Positive) return Natural
+   with Pre  => From >= Text'First,
+        Post => Next_Break'Result = 0 or else Next_Break'Result in From .. Text'Last;
 
    --  Text, beside an atomic inline, ends with (Before it) or starts with
    --  a character that keeps a line from breaking there: one of UAX #14

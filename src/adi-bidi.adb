@@ -7,7 +7,7 @@ with Adi.Bidi.Algorithm;
 with Adi.Bidi_Data; use type Adi.Bidi_Data.Bidi_Class;
 with Adi.UTF8;
 
-package body Adi.Bidi is
+package body Adi.Bidi with SPARK_Mode is
 
    function Is_Digit (Code : Natural) return Boolean is
      (Code in 16#30# .. 16#39# | 16#660# .. 16#669# | 16#6F0# .. 16#6F9#);
@@ -27,11 +27,13 @@ package body Adi.Bidi is
       renames Adi.UTF8.Decode;
 
    function First_Strong (Text : String) return Strong_Direction is
-      I    : Natural := Text'First;
+      I    : Integer := Text'First;
       Code : Natural;
       Size : Positive;
    begin
       while I <= Text'Last loop
+         pragma Loop_Invariant (I >= Text'First);
+         pragma Loop_Variant (Increases => I);
          Decode (Text, I, Code, Size);
          if Is_RTL (Code) then
             return Strong_RTL;
@@ -43,12 +45,16 @@ package body Adi.Bidi is
       return No_Strong;
    end First_Strong;
 
-   function Has_Digit (Text : String) return Boolean is
-      I    : Natural := Text'First;
+   function Has_Digit (Text : String) return Boolean
+   with Pre => Text'Last < Positive'Last
+   is
+      I    : Integer := Text'First;
       Code : Natural;
       Size : Positive;
    begin
       while I <= Text'Last loop
+         pragma Loop_Invariant (I >= Text'First);
+         pragma Loop_Variant (Increases => I);
          Decode (Text, I, Code, Size);
          if Is_Digit (Code) then
             return True;

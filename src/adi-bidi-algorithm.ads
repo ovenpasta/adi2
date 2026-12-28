@@ -18,7 +18,7 @@ with Adi.Heap_Arrays;
 --  most Max_Bracket_Depth times it, and every array it keeps is on the
 --  heap; nothing recurses. Classes come from Adi.Bidi_Data, generated
 --  from the Unicode Character Database.
-package Adi.Bidi.Algorithm is
+package Adi.Bidi.Algorithm with SPARK_Mode, Always_Terminates is
 
    ---------------------------------------------------------------------------
    --  Limits (UAX #9 BD2, BD16)
@@ -43,10 +43,17 @@ package Adi.Bidi.Algorithm is
    type Code_Array  is array (Positive range <>) of Code_Point;
    type Index_Array is array (Positive range <>) of Positive;
 
-   package Level_Arrays is new Adi.Heap_Arrays (Level, Level_Array, 0);
-   package Class_Arrays is new Adi.Heap_Arrays (Bidi_Class, Class_Array, L);
-   package Code_Arrays  is new Adi.Heap_Arrays (Code_Point, Code_Array, 0);
-   package Index_Arrays is new Adi.Heap_Arrays (Positive, Index_Array, 1);
+   --  Their holders are controlled: outside SPARK.
+   package Heap with SPARK_Mode => Off is
+      package Level_Arrays is new Adi.Heap_Arrays (Level, Level_Array, 0);
+      package Class_Arrays is new Adi.Heap_Arrays (Bidi_Class, Class_Array, L);
+      package Code_Arrays  is new Adi.Heap_Arrays (Code_Point, Code_Array, 0);
+      package Index_Arrays is new Adi.Heap_Arrays (Positive, Index_Array, 1);
+   end Heap;
+   package Level_Arrays renames Heap.Level_Arrays;
+   package Class_Arrays renames Heap.Class_Arrays;
+   package Code_Arrays  renames Heap.Code_Arrays;
+   package Index_Arrays renames Heap.Index_Arrays;
 
    --  The paragraph's direction: given (HL1) or by its first strong
    --  character (P2, P3), left-to-right without one.
@@ -68,7 +75,8 @@ package Adi.Bidi.Algorithm is
       Direction : Paragraph_Direction;
       Levels    : out Level_Array;
       Para      : out Level)
-   with Pre => Levels'First = Codes'First and then Levels'Last = Codes'Last;
+   with Pre => Levels'First = Codes'First and then Levels'Last = Codes'Last
+               and then Codes'Last < Positive'Last;
 
    --  As Resolve, from classes alone: no bracket pairs (N0).
    procedure Resolve_Classes
@@ -76,7 +84,8 @@ package Adi.Bidi.Algorithm is
       Direction : Paragraph_Direction;
       Levels    : out Level_Array;
       Para      : out Level)
-   with Pre => Levels'First = Classes'First and then Levels'Last = Classes'Last;
+   with Pre => Levels'First = Classes'First and then Levels'Last = Classes'Last
+               and then Classes'Last < Positive'Last;
 
    --  L1 over a line, Classes and Levels its characters' original classes
    --  and resolved levels: segment and paragraph separators, and the
@@ -94,6 +103,9 @@ package Adi.Bidi.Algorithm is
    procedure Visual_Order
      (Levels : Level_Array;
       Order  : out Index_Array)
-   with Pre => Order'First = Levels'First and then Order'Last = Levels'Last;
+   with Relaxed_Initialization => Order,
+        Pre  => Order'First = Levels'First and then Order'Last = Levels'Last
+                and then Levels'Last < Positive'Last,
+        Post => Order'Initialized;
 
 end Adi.Bidi.Algorithm;

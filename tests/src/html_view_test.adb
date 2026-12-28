@@ -6262,6 +6262,8 @@ procedure Html_View_Test is
          Assert (Adi.Line_Breaks.Next_Break (Open & Zhong & Wen, 1) = 6,
                  "none after opening punctuation");
          Assert (Adi.Line_Breaks.Next_Break (Zhong, 1) = 0, "none at the end");
+         Assert (not Adi.Line_Breaks.Glues_Atomic (Zhong (1 .. -1), Before => True),
+                 "an empty slice of any bounds glues nothing");
          declare
             Close_Q : constant String := [B (16#E2#), B (16#80#), B (16#9D#)];  --  U+201D
             Open_Q  : constant String := [B (16#E2#), B (16#80#), B (16#9C#)];  --  U+201C

@@ -12,7 +12,7 @@ with Adi.CSS_Styles; use Adi.CSS_Styles;
 --  UTF-8 (overlong forms and surrogates among them). The algorithm that
 --  orders mixed text is Adi.Bidi.Algorithm; what is here shapes a run
 --  as one, in the direction its first strong character gives.
-package Adi.Bidi is
+package Adi.Bidi with SPARK_Mode, Always_Terminates is
 
    type Strong_Direction is (No_Strong, Strong_LTR, Strong_RTL);
 
@@ -26,11 +26,13 @@ package Adi.Bidi is
    --  starts no valid UTF-8 sequence is one byte standing for U+0000.
    procedure Decode
      (Text : String; I : Positive; Code : out Natural; Size : out Positive)
-   with Pre => I in Text'Range;
+   with Pre  => I in Text'Range,
+        Post => Code <= 16#10FFFF# and then Size - 1 <= Text'Last - I;
 
    --  The class of Text's first strong character, decoding UTF-8; an
    --  invalid byte is neutral.
-   function First_Strong (Text : String) return Strong_Direction;
+   function First_Strong (Text : String) return Strong_Direction
+   with Pre => Text'Last < Positive'Last;
 
    --  The direction a shaper is asked for. Shape_Default leaves it to
    --  the shaper, which guesses from the script.
@@ -47,7 +49,8 @@ package Adi.Bidi is
    function Shaping_Direction
      (Text      : String;
       Direction : Direction_Value;
-      Bidi      : Unicode_Bidi_Value := Bidi_Normal) return Shaping;
+      Bidi      : Unicode_Bidi_Value := Bidi_Normal) return Shaping
+   with Pre => Text'Last < Positive'Last;
 
    --  Whether such a run comes out right-to-left: Shape_RTL, or
    --  Shape_Default with a right-to-left first strong character, as the
@@ -55,7 +58,8 @@ package Adi.Bidi is
    function Is_Shaped_RTL
      (Text      : String;
       Direction : Direction_Value;
-      Bidi      : Unicode_Bidi_Value := Bidi_Normal) return Boolean;
+      Bidi      : Unicode_Bidi_Value := Bidi_Normal) return Boolean
+   with Pre => Text'Last < Positive'Last;
 
    --  text-align with start and end made physical for Direction: start
    --  is left in ltr and right in rtl. Other values are returned as

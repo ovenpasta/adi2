@@ -1,14 +1,25 @@
 --  Copyright (C) 2026 Aldo Nicolas Bruno
 --  SPDX-License-Identifier: Apache-2.0
 
---  GNATprove over the SVG units: no run-time error, no leak, no endless
---  loop. See docs/build.md.
-project SVG_Proof is
+--  GNATprove over the library's SPARK units: no run-time error, no leak,
+--  no endless loop. See docs/build.md.
+project Adi_Proof is
 
    --  Units here stand in for the library's of the same name.
    for Source_Dirs use (".", "../src/svg", "../src/vg", "../src");
    for Source_Files use
-     ("adi.ads", "adi-utf8.ads",
+     ("adi.ads", "adi-utf8.ads", "adi-utf8.adb", "adi-line_breaks.ads",
+      "adi-line_breaks.adb", "adi-bidi.ads", "adi-bidi.adb",
+      "adi-bidi-algorithm.ads", "adi-bidi-algorithm.adb", "adi-bidi_data.ads",
+      "adi-heap_arrays.ads",
+      --  What the specification of Adi.CSS_Styles names.
+      "adi-css_styles.ads", "adi-clock.ads", "adi-core.ads",
+      "adi-handle_store.ads", "adi-image.ads", "adi-owned_handle_store.ads",
+      "adi-render.ads", "adi-sdl.ads", "adi-sdl-events.ads", "adi-sdl-io.ads",
+      "adi-sdl-pixelformat.ads", "adi-sdl-properties.ads",
+      "adi-sdl-render.ads", "adi-sdl-surface.ads", "adi-sdl-ttf.ads",
+      "adi-sdl-ttf-textengine.ads", "adi-sdl-video.ads", "adi-svg.ads",
+      "adi-texture_cache.ads", "adi-value_arenas.ads",
       "adi-vg.ads", "adi-vg.adb", "adi-vg-buffers.ads", "adi-vg-buffers.adb",
       "adi-vg-canvases.ads", "adi-vg-paths.ads", "adi-vg-paths.adb",
       "adi-vg-raster.ads", "adi-vg-raster.adb", "adi-vg-scan.ads",
@@ -30,4 +41,4 @@ project SVG_Proof is
          "--counterexamples=off");
    end Prove;
 
-end SVG_Proof;
+end Adi_Proof;

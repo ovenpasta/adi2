@@ -234,14 +234,13 @@ How to use it, its settings, certificates and rules for pages: [`extras/browser/
 
 **HTML view.**
 
-- **Floats** — `float` and `clear`.
-- **Text** — `text-align: justify`, `text-indent`, `letter-spacing`, `word-spacing`, `text-transform`, `overflow-wrap`, `word-break`, tab stops in `pre`.
+- **Text** — `text-align: justify`, `text-indent`, `letter-spacing`, `word-spacing`, `text-transform`, `word-break`, soft hyphens, underlines carried through nested elements.
 - **Lists** — `reversed` and `type` on `ol`, roman and alphabetic markers.
-- **Tables** — `border-collapse`, `border-spacing`, `col` and `colgroup`, fixed layout, `display: table`.
-- **Positioning** — `z-index`, `position: fixed` that stays put while the document scrolls, `sticky`.
-- **Flex and grid** — `order`, baseline alignment, `auto` margins; grid `minmax()`, named areas, row tracks, implicit columns.
-- **Interaction** — `:hover` on any element, keyboard link activation and focus, text selection and copy, `#fragment` scrolling, horizontal scrolling, scrolling inside `overflow: auto` blocks.
-- **Details** — `border-radius`, `outline` and `box-shadow` at the content scale; `vertical-align` lengths; character references without `;`.
+- **Tables** — `col` and `colgroup`, fixed layout, row group backgrounds, `display: table-row` and `table-cell`.
+- **Positioning** — `position: fixed` that stays put while the document scrolls, `sticky`.
+- **Flex and grid** — `order`, baseline alignment.
+- **Interaction** — `:hover` outside links, horizontal scrolling, scrolling inside `overflow: auto` blocks.
+- **Details** — `border-radius`, `outline` and `box-shadow` at the content scale; `aspect-ratio`, `vertical-align` lengths, radial and repeating gradients, rotation and scaling in `transform`.
 
 **Widgets and themes.**
 
@@ -255,12 +254,12 @@ How to use it, its settings, certificates and rules for pages: [`extras/browser/
 
 **Text and reach.**
 
-- **Right-to-left and bidirectional text** — `direction` and bidi reordering.
+- **Mixed-direction text in widgets** — bidi reordering inside one label, as the HTML view already has.
 - **Accessibility** — semantic roles, names and states to screen readers over AT-SPI, UI Automation and NSAccessibility.
 
 **Portability.**
 
-- **Pluggable backends** — an abstraction layer that lets Win32/Direct2D, Cocoa, GLFW, raylib or Skia take the place of SDL3 ([design notes](docs/proposals/HAL.md)).
+- **Pluggable backends** — drawing already goes through an interface (`Adi.Render_Device`); next a CPU and an SDL_GPU driver, then the window and events, to let Win32/Direct2D, Cocoa, GLFW, raylib or Skia take the place of SDL3 ([design notes](docs/proposals/HAL.md)).
 - **Embedded devices**
 
 **Authoring and tooling.**
@@ -273,7 +272,7 @@ How to use it, its settings, certificates and rules for pages: [`extras/browser/
 **Correctness and API.**
 
 - **Better callbacks** — a callback that fails leaves the app running, callbacks that fire once, and background work that talks to the UI safely ([design notes](docs/proposals/callback_dispatch_model.md)).
-- **Contracts** — `Pre`/`Post`/`Type_Invariant` and SPARK-mode subsets.
+- **More SPARK** — SVG, UTF-8, bidi, line breaking, plural formulas and grid names are proven free of run-time errors; the CSS and HTML parsers and layout come next.
 - **C API** — a stable C-callable interface for non-Ada callers.
 
 Proposals go through an issue; [`CONTRIBUTING.md`](CONTRIBUTING.md) has the policy.

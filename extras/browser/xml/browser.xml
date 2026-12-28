@@ -7,6 +7,7 @@
   <callback name="On_Reload"  type="Adi.Widget.Button.Click_Callback"/>
   <callback name="On_Go"      type="Adi.Widget.Button.Click_Callback"/>
   <callback name="On_Enter"   type="Adi.Widget.Text_Input.Activate_Callback"/>
+  <callback name="On_Find_Changed" type="Adi.Widget.Text_Input.Change_Callback"/>
 
   <window title="Adi Browser" width="1280dp" height="720dp">
     <box class="page">
@@ -20,6 +21,12 @@
         <button id="Go_Button" text="Go" class="go" on-clicked="On_Go"/>
       </box>
       <html-view id="View" class="view"/>
+      <!-- Ctrl+F opens it. -->
+      <box id="Find_Bar" class="find-bar">
+        <label text="Find in page" class="find-label"/>
+        <text-input id="Find_Field" class="address find-field" on-changed="On_Find_Changed"/>
+        <label id="Find_Result" text="" class="find-label"/>
+      </box>
       <label id="Status" text="" icon="icons.svg?id=info" class="status"/>
     </box>
   </window>

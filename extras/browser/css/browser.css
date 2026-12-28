@@ -153,6 +153,28 @@
     background-color: rgba(31, 38, 51, 0.45);
 }
 
+/* Find in page: its field is an address bar of a fixed width. */
+.find-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background-color: #eceef3;
+    border-top: 1px solid #d3d7df;
+}
+
+.find-field {
+    flex-grow: 0;
+    width: 280px;
+}
+
+.find-label::label {
+    white-space: nowrap;
+    font-size: 13px;
+    color: #4a5263;
+}
+
 /* One line, cut short: an address is one long word, and must not widen
  * the window. */
 .status {

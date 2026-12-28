@@ -391,10 +391,21 @@ package Adi.Widget.Html_View is
    --  The selected text as the last layout shows it, as plain text; ""
    --  without a selection. Document_Busy as for Set_HTML.
    function Selected_Text (H : Html_View_Handle) return String;
+   --  Where Find goes: Find_Here to the first match from the selection's
+   --  start on, for text being typed; the others to the match after or
+   --  before the selection.
+   type Find_Step is (Find_Here, Find_Next, Find_Previous);
+   --  Selects a match of Text, whatever the case, in the text Selected_Text
+   --  reads, and scrolls to it. Goes around at the ends; without a
+   --  selection, starts from the top of what the view shows. False, with
+   --  nothing selected, when there is no match or Text is "".
+   --  docs/html_view_spec.md, Selection, has the rules. Document_Busy as
+   --  for Set_HTML.
+   function Find
+     (H : Html_View_Handle; Text : String; Step : Find_Step := Find_Here) return Boolean;
    --  Whether text can be selected and copied; True at first. While it
-   --  cannot, nothing is selected: the pointer only follows links and
-   --  opens details, and Select_All does nothing. Document_Busy as for
-   --  Set_HTML.
+   --  cannot, only Find selects: the pointer only follows links and opens
+   --  details, and Select_All does nothing. Document_Busy as for Set_HTML.
    procedure Set_Selectable (H : Html_View_Handle; Value : Boolean);
    function Is_Selectable (H : Html_View_Handle) return Boolean;
 

@@ -131,15 +131,16 @@ obj/rlottie/%.o: %.cpp
 
 #  ---- Runtime units the wasm runtimes leave out ----
 #  Plain Ada, copied from the native runtime of the same toolchain under
-#  the names gprbuild expects: GNAT.SHA256, and the image of a
-#  Wide_Wide_Character, which a tagged type holding one needs.
+#  the names gprbuild expects: GNAT.SHA256, GNAT.UTF_32, and the image of
+#  a Wide_Wide_Character, which a tagged type holding one needs.
 RTS_UNITS = gnat-sha256=g-sha256 gnat-secure_hashes=g-sechas \
   gnat-secure_hashes-sha2_common=g-shshco gnat-secure_hashes-sha2_32=g-shsh32 \
-  gnat-byte_swapping=g-bytswa system-img_wchar=s-imgwch
+  gnat-byte_swapping=g-bytswa system-img_wchar=s-imgwch \
+  gnat-utf_32=g-utf_32 system-utf_32=s-utf_32
 NATIVE_RTS = $(wildcard $(GNAT_LLVM_PREFIX)/lib/gnat-llvm/*/rts-native/adainclude)
 
 #  GNAT.SHA256 has no body.
-obj/rts/copied:
+obj/rts/copied: Makefile
 	@mkdir -p obj/rts
 	@set -e; for u in $(RTS_UNITS); do for x in ads adb; do \
 	  f="$(NATIVE_RTS)/$${u#*=}.$$x"; \

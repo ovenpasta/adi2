@@ -11671,6 +11671,112 @@ procedure Html_View_Test is
       end return;
    end Highlights;
 
+   procedure Test_Find is
+      package HV renames Adi.Widget.Html_View;
+      use all type HV.Find_Step;
+      W : constant HV.Html_View_Handle := HV.Create_Handle;
+
+      function U (Text : Wide_Wide_String) return String is (WW_Encode.Encode (Text));
+
+      procedure Show (HTML : String; Width : Adi.Core.Pixel_Type := 600.0) is
+      begin
+         HV.Set_HTML (W, HTML);
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => Width, Height => 400.0));
+         Adi.Widget.Build_Items (+W);
+      end Show;
+
+      --  Finding Text selects Want, or finds nothing for "".
+      procedure Expect
+        (Text, Want, What : String; Step : HV.Find_Step := Find_Here)
+      is
+         Found : constant Boolean := HV.Find (W, Text, Step);
+      begin
+         Assert (Found = (Want /= "") and then HV.Selected_Text (W) = Want,
+                 What & ": " & Found'Image & " """ & HV.Selected_Text (W) & """");
+      end Expect;
+   begin
+      Put_Line ("Test: find");
+
+      for Width in 1 .. 8 loop
+         Show ("<p>so <b>One</b>" & ASCII.LF & "  T<i>w</i>o <a href='x'>three</a></p>",
+               Adi.Core.Pixel_Type (Width * 25));
+         Expect ("ONE twO th", "One Two th",
+                 "over elements, wrapped at" & Integer'Image (Width * 25));
+      end loop;
+      Show ("<p>a <span style='visibility: hidden'>gone</span><span style='display: none'>gone</span></p>"
+            & "<details><summary>s</summary>gone</details><p>b<br>c</p>");
+      Expect ("gone", "", "hidden text");
+      Expect ("b c", "", "over a br");
+      Expect ("", "", "nothing");
+      Show ("<p>" & U ("ÉTÉ Straße ПРИВЕТ İ x") & "</p>");
+      Expect (U ("été"), U ("ÉTÉ"), "accents");
+      Expect (U ("привет"), U ("ПРИВЕТ"), "Cyrillic");
+      Expect ("X", "x", "after a letter whose lower case is shorter");
+      Expect ("ete", "", "an accent counts");
+      Show ("<p>a" & Character'Val (16#C3#) & "B</p>");
+      Expect ("b", "B", "after a byte that is no character");
+
+      declare
+         NBSP : constant String := U ([1 => Wide_Wide_Character'Val (16#A0#)]);
+         Kept : constant String := "A" & NBSP & "km";
+      begin
+         Show ("<p>&nbsp;A&nbsp;km a KM&nbsp;</p>");
+         Expect ("a km", Kept, "a space finds a no-break space, copied as it is");
+         Expect ("a" & NBSP & "km", "a KM", "which finds a space", Find_Next);
+         Expect ("a" & NBSP & "km", Kept, "and itself", Find_Next);
+         Expect ("", "", "from the top");
+         Expect (" a", NBSP & "A", "one that starts the text");
+         Expect ("m" & NBSP, "M" & NBSP, "one that ends it", Find_Previous);
+      end;
+
+      --  Told apart by their case.
+      Show ("<p>the THE</p><div style='position: absolute; top: 0'>The</div><p>tHe thin</p>");
+      Expect ("th", "th", "the first");
+      Expect ("the", "the", "typed on, the same");
+      Expect ("the", "THE", "the next", Find_Next);
+      Expect ("the", "The", "in document order", Find_Next);
+      Expect ("the", "tHe", "the last", Find_Next);
+      Expect ("the", "the", "around the end", Find_Next);
+      Expect ("the", "tHe", "around the start", Find_Previous);
+      Expect ("the", "The", "the previous", Find_Previous);
+      Expect ("thin", "thin", "typed on, to the next that matches");
+      Expect ("thing", "", "no more");
+      Expect (" thin", "thin", "a space before it");
+      Expect (" thin", "thin", "alone, the next is itself", Find_Next);
+      Expect (" thin", "thin", "and the previous", Find_Previous);
+
+      HV.Set_Selectable (W, False);
+      Expect ("thin", "thin", "in a view not selectable");
+      Adi.Widget.Build_Items (+W);
+      Assert (not Highlights (W).Is_Empty, "where it shows");
+      Expect ("", "", "and goes");
+      HV.Set_Selectable (W, True);
+
+      Show ("<p>top</p><div style='height: 1000px'></div><p>needle</p>");
+      Expect ("needle", "needle", "below a view that does not scroll");
+      Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Offset_Y (+W), 0.0), "which stays where it is");
+
+      Adi.Widget.Set_Part_Style
+        (+W, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From
+           (Adi.CSS_Styles.Style_Rules'
+              (Overflow_Y => Adi.CSS_Styles.Set (Adi.CSS_Styles.Overflow_Auto), others => <>)).Build);
+      Show ("<p>Word</p><div style='height: 1000px'></div><p>wOrd</p>"
+            & "<div style='height: 1000px'></div><p>woRd</p>");
+      Adi.Widget.Set_Scroll_Offset_Y (+W, 900.0);
+      Expect ("word", "wOrd", "from the view's position");
+      Assert (Nearly_Equal (Adi.Widget.Get_Scroll_Offset_Y (+W), 900.0), "which it is in already");
+      for Step in HV.Find_Step range Find_Next .. Find_Previous loop
+         Expect ("word", (if Step = Find_Next then "woRd" else "wOrd"), "another", Step);
+         Adi.Widget.Build_Items (+W);
+         Assert (Highlights (W).Last_Index = 1
+                 and then Highlights (W).First_Element.Y >= 0.0
+                 and then Highlights (W).First_Element.Y + Highlights (W).First_Element.Height <= 400.0,
+                 "is scrolled to");
+      end loop;
+      New_Line;
+   end Test_Find;
+
    procedure Test_Selection_Highlight is
       package HV renames Adi.Widget.Html_View;
       use type HV.Testing.Layout_Pass_Counter;
@@ -12724,6 +12830,7 @@ begin
    Test_Height_Limits_And_Margins;
    Test_Initial_Is_Not_Inherited;
    Test_Selected_Text;
+   Test_Find;
    Test_Selection_Highlight;
    Test_Highlight_Pixels;
    Test_Selection_By_Pointer;

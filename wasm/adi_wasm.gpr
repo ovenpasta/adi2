@@ -87,6 +87,8 @@ project Adi_Wasm is
       --  A descendant of System compiles only as a runtime unit.
       for Switches ("system-img_wchar.adb") use
         ("--target=wasm32", "-O1", "-gnatg");
+      for Switches ("system-utf_32.adb") use
+        ("--target=wasm32", "-O1", "-gnatg");
    end Compiler;
 
 end Adi_Wasm;

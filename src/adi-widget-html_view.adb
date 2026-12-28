@@ -1654,6 +1654,21 @@ package body Adi.Widget.Html_View is
       return Selection.Text (Html_View (Ptr.all).Doc.all);
    end Selected_Text;
 
+   function Find
+     (H : Html_View_Handle; Text : String; Step : Find_Step := Find_Here) return Boolean is
+   begin
+      if Widget_Stores.Get (H.Id) = null then
+         return False;
+      end if;
+      declare
+         --  Pinned: scrolling reaches its observers.
+         Ref : constant Widget_Ref := Borrow (To_Widget_Handle (H));
+      begin
+         Refuse_If_Busy (Html_View (Ref.Ptr.all));
+         return Selection.Find (Html_View (Ref.Ptr.all), Text, Step);
+      end;
+   end Find;
+
    function Link_At (H : Html_View_Handle; X, Y : Pixel_Type) return String is
       Ptr : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin

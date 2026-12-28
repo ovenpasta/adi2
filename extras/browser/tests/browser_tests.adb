@@ -21,6 +21,7 @@ with Adi.CSS_Styles;
 with Adi.Dispatch;
 with Adi.OS;
 with Adi.SDL;
+with Adi.SDL.Events;
 with Adi.SDL.TTF;
 with Adi.Settings;
 with Adi.Widget;
@@ -1385,6 +1386,9 @@ begin
          Forward => Adi.Widget.Button.Create_Handle,
          Reload  => Adi.Widget.Button.Create_Handle,
          Spinner => Spinner,
+         Find_Bar    => Adi.Widget.Null_Handle,
+         Find_Field  => Adi.Widget.Text_Input.Create_Handle,
+         Find_Result => Adi.Widget.Label.Create_Handle,
          Default_CSS => "");
       Browser_Session.Show_Start;
       Adi.Widget.Text_Input.Set_Text (Address, "https://broken.example/");
@@ -1470,6 +1474,9 @@ begin
          Forward => Adi.Widget.Button.Create_Handle,
          Reload  => Adi.Widget.Button.Create_Handle,
          Spinner => Adi.Widget.RLottie.Create_Handle,
+         Find_Bar    => Adi.Widget.Null_Handle,
+         Find_Field  => Adi.Widget.Text_Input.Create_Handle,
+         Find_Result => Adi.Widget.Label.Create_Handle,
          Default_CSS => "");
       Adi.Widget.Html_View.Set_HTML
         (View, "<p><img src='https://img.example/a.png' width='100' height='40'"
@@ -1499,7 +1506,20 @@ begin
       Address : constant Adi.Widget.Text_Input.Text_Input_Handle :=
         Adi.Widget.Text_Input.Create_Handle;
       Status  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
+      Bar     : constant Widget_Handle := Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Field   : constant Adi.Widget.Text_Input.Text_Input_Handle :=
+        Adi.Widget.Text_Input.Create_Handle;
+      Result  : constant Adi.Widget.Label.Label_Handle := Adi.Widget.Label.Create_Handle;
       Win     : Adi.Window.Window_Handle;
+
+      procedure Press
+        (Key : Adi.SDL.Events.SDL_Scancode; Mods : Adi.SDL.Events.SDL_Keymod := 0;
+         Code : Adi.SDL.Events.SDL_Keycode := 0) is
+      begin
+         Adi.Window.On_Key_Down (Win, Key, Code, Mods, Repeat => False);
+         Adi.Window.On_Key_Up (Win, Key, Mods, Repeat => False);
+         Adi.Window.Render (Win);
+      end Press;
 
       procedure Click (X, Y : Adi.Core.Pixel_Type; Button : Adi.Core.Mouse_Button) is
       begin
@@ -1592,6 +1612,10 @@ begin
          Adi.Widget_Styles.From
            (Style_Rules'(Height => Set (Size (Px (2000.0))), others => <>)).Build);
       Add_Child (Root, View_W);
+      Add_Child (Bar, Adi.Widget.Text_Input."+" (Field));
+      Add_Child (Root, Bar);
+      Adi.Widget.Text_Input.Connect_Changed (Field, Browser_Session.On_Find_Changed'Access);
+      Adi.Window.Connect_Key_Down (Win, Browser_Session.On_Key'Access);
       Adi.Window.Set_Root (Win, Root);
       Browser_Session.Attach
         (View    => View,
@@ -1601,6 +1625,9 @@ begin
          Forward => Adi.Widget.Button.Create_Handle,
          Reload  => Adi.Widget.Button.Create_Handle,
          Spinner => Adi.Widget.RLottie.Create_Handle,
+         Find_Bar    => Bar,
+         Find_Field  => Field,
+         Find_Result => Result,
          Default_CSS => "");
       Show (Page_1);
 
@@ -1702,6 +1729,42 @@ begin
       Expect (Adi.Widget.Html_View.Selected_Text (View), "", "a new document selects nothing");
       Choose ("Copy");
       Expect (Adi.OS.Get_Clipboard_Text, "alpha", "the text selected when the menu opened");
+
+      --  Find in page.
+      declare
+         use Adi.SDL.Events;
+         F_Key : constant SDL_Scancode := 9;
+
+         procedure Find_By (Key : SDL_Scancode; Mods : SDL_Keymod; Want, What : String) is
+         begin
+            Press (Key, Mods);
+            Expect (Adi.Widget.Html_View.Selected_Text (View), Want, What);
+         end Find_By;
+      begin
+         Adi.Widget.Html_View.Set_HTML (View, "<p>one One ONE</p>");
+         Adi.Window.Render (Win);
+         Check (not Is_Visible (Bar), "the find bar is closed at first");
+         Press (F_Key, SDL_KMOD_CTRL, Character'Pos ('f'));
+         Check (Is_Visible (Bar)
+                and then Adi.Window.Get_Focus_Handle (Win) = Adi.Widget.Text_Input."+" (Field),
+                "Ctrl+F opens it, its field with the keyboard");
+         Adi.Window.On_Text_Input (Win, "o");
+         Adi.Window.On_Text_Input (Win, "ne");
+         Expect (Adi.Widget.Html_View.Selected_Text (View), "one", "typing finds");
+         Find_By (SDL_SCANCODE_RETURN, 0, "One", "Enter finds the next");
+         Find_By (SDL_SCANCODE_RETURN, SDL_KMOD_SHIFT, "one", "Shift+Enter the previous");
+         Expect (Adi.Widget.Label.Get_Text (Result), "", "nothing to say");
+         Adi.Window.On_Text_Input (Win, "x");
+         Expect (Adi.Widget.Label.Get_Text (Result), "No matches", "told when nothing matches");
+         Find_By (SDL_SCANCODE_BACKSPACE, 0, "one", "until something does");
+         Expect (Adi.Widget.Label.Get_Text (Result), "", "told no more");
+         Press (SDL_SCANCODE_ESCAPE);
+         Check (not Is_Visible (Bar) and then Adi.Window.Get_Focus_Handle (Win) = View_W,
+                "Escape closes the bar and the page has the keyboard");
+         Press (F_Key, SDL_KMOD_CTRL, Character'Pos ('f'));
+         Adi.Window.On_Text_Input (Win, "on");
+         Expect (Adi.Widget.Text_Input.Get_Text (Field), "on", "opened again, it is typed over");
+      end;
    end;
 
    --  Places within a page, served here a request at a time. A link to
@@ -1831,6 +1894,9 @@ begin
          Forward => Adi.Widget.Button.Create_Handle,
          Reload  => Adi.Widget.Button.Create_Handle,
          Spinner => Adi.Widget.RLottie.Create_Handle,
+         Find_Bar    => Adi.Widget.Null_Handle,
+         Find_Field  => Adi.Widget.Text_Input.Create_Handle,
+         Find_Result => Adi.Widget.Label.Create_Handle,
          Default_CSS => "");
       declare
          --  Tall by itself, by its stylesheet, and by its picture.

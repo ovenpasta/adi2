@@ -12,6 +12,7 @@ with Adi.App;
 with Adi.Assets;
 with Adi.Font;
 with Adi.RLottie;
+with Adi.Widget.Box;
 with Adi.Widget.RLottie;
 with Adi.Layout_Util;
 with Adi.Log;
@@ -81,6 +82,7 @@ begin
    UI.On_Reload  := Browser_Session.On_Reload'Access;
    UI.On_Go      := Browser_Session.On_Go'Access;
    UI.On_Enter   := Browser_Session.On_Go'Access;
+   UI.On_Find_Changed := Browser_Session.On_Find_Changed'Access;
 
    Adi.Widget.Context_Menu.Set_Default_Menu_Styles
      (Browser_Styles.Context_Menu_Class_Part_Styles);
@@ -103,6 +105,9 @@ begin
       Forward     => UI.Forward_Button,
       Reload      => UI.Reload_Button,
       Spinner     => UI.Spinner,
+      Find_Bar    => Adi.Widget.Box."+" (UI.Find_Bar),
+      Find_Field  => UI.Find_Field,
+      Find_Result => UI.Find_Result,
       Default_CSS => Read_Asset ("default.css"));
 
    --  No settings without a place for them.
@@ -156,6 +161,7 @@ begin
    end if;
 
    Adi.Window.Connect_Frame (W, Browser_Session.Tick'Access);
+   Adi.Window.Connect_Key_Down (W, Browser_Session.On_Key'Access);
    Adi.MCP.Initialize (W);
    A.Add_Window (W);
    A.Run;

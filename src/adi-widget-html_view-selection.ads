@@ -36,6 +36,10 @@ private package Adi.Widget.Html_View.Selection is
    --  around a p, a tab between cells; none at either end.
    function Text (Doc : Document_State) return String;
 
+   --  Adi.Widget.Html_View.Find, on the document's whole Text.
+   function Find
+     (Self : in out Html_View; Pattern : String; Step : Find_Step) return Boolean;
+
    --  What is selected of an item drawing Run, its text Length bytes
    --  long: the bytes after From up to To; none when they are equal.
    procedure Selected_Columns

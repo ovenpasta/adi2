@@ -44,6 +44,9 @@ package body Browser_Session is
    Status_H  : Adi.Widget.Label.Label_Handle;
    Back_H, Forward_H, Reload_H : Adi.Widget.Button.Button_Handle;
    Spinner_H : Adi.Widget.RLottie.RLottie_Handle;
+   Find_Bar_H    : Adi.Widget.Widget_Handle;
+   Find_Field_H  : Adi.Widget.Text_Input.Text_Input_Handle;
+   Find_Result_H : Adi.Widget.Label.Label_Handle;
    Page_Menu : Adi.Widget.Context_Menu.Menu_Handle;
    --  Whether the Reload button shows Stop.
    Showing_Stop : Boolean := False;
@@ -249,6 +252,7 @@ package body Browser_Session is
    --  Sets Source again, for its stylesheets, and goes to To.
    procedure Display_Again (To : Browser_History.Place) is
    begin
+      Adi.Widget.Label.Set_Text (Find_Result_H, "");
       Set_HTML (View_H, To_String (Source));
       Go_To_Place (To);
    end Display_Again;
@@ -966,6 +970,62 @@ package body Browser_Session is
    end On_Go;
 
    ---------------------------------------------------------------------------
+   --  Find in page.
+   ---------------------------------------------------------------------------
+
+   procedure Find_Typed (Step : Find_Step) is
+      Text : constant String := Adi.Widget.Text_Input.Get_Text (Find_Field_H);
+   begin
+      Adi.Widget.Label.Set_Text
+        (Find_Result_H,
+         (if Find (View_H, Text, Step) or else Text = "" then "" else "No matches"));
+   end Find_Typed;
+
+   procedure On_Find_Changed (W : Adi.Widget.Widget_Handle; Text : String) is
+      pragma Unreferenced (W, Text);
+   begin
+      Find_Typed (Find_Here);
+   end On_Find_Changed;
+
+   procedure On_Key
+     (Scancode : Adi.SDL.Events.SDL_Scancode;
+      Keycode  : Adi.SDL.Events.SDL_Keycode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean;
+      Handled  : in out Boolean)
+   is
+      pragma Unreferenced (Repeat);
+      use Adi.SDL.Events;
+      use type Adi.Widget.Widget_Handle;
+      Win   : constant Adi.Window.Window_Handle := Adi.Window.Find_Host_Window (+View_H);
+      Field : constant Adi.Widget.Widget_Handle := Adi.Widget.Text_Input."+" (Find_Field_H);
+   begin
+      --  A menu takes its own keys.
+      if Handled or else Adi.Window.Overlay_Count (Win) > 0 then
+         return;
+      elsif Keycode = Character'Pos ('f') and then (Key_Mod and SDL_KMOD_CTRL) /= 0
+        and then (Key_Mod and (SDL_KMOD_ALT or SDL_KMOD_GUI or SDL_KMOD_SHIFT)) = 0
+      then
+         Adi.Widget.Set_Visible (Find_Bar_H, True);
+         Adi.Window.Set_Focus (Win, Field);
+         --  What was looked for last is there to be typed over.
+         Adi.Widget.On_Key_Down (Field, SDL_SCANCODE_A, SDL_KMOD_CTRL, Repeat => False);
+      elsif not Adi.Widget.Is_Visible (Find_Bar_H) then
+         return;
+      elsif Scancode = SDL_SCANCODE_ESCAPE then
+         Adi.Widget.Set_Visible (Find_Bar_H, False);
+         Adi.Window.Set_Focus (Win, +View_H);
+      elsif Scancode in SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER
+        and then Adi.Window.Get_Focus_Handle (Win) = Field
+      then
+         Find_Typed (if (Key_Mod and SDL_KMOD_SHIFT) /= 0 then Find_Previous else Find_Next);
+      else
+         return;
+      end if;
+      Handled := True;
+   end On_Key;
+
+   ---------------------------------------------------------------------------
    --  The page's context menu.
    ---------------------------------------------------------------------------
 
@@ -1065,6 +1125,9 @@ package body Browser_Session is
       Status  : Adi.Widget.Label.Label_Handle;
       Back, Forward, Reload : Adi.Widget.Button.Button_Handle;
       Spinner : Adi.Widget.RLottie.RLottie_Handle;
+      Find_Bar    : Adi.Widget.Widget_Handle;
+      Find_Field  : Adi.Widget.Text_Input.Text_Input_Handle;
+      Find_Result : Adi.Widget.Label.Label_Handle;
       Default_CSS : String) is
    begin
       Spinner_H := Spinner;
@@ -1075,6 +1138,10 @@ package body Browser_Session is
       Back_H := Back;
       Forward_H := Forward;
       Reload_H := Reload;
+      Find_Bar_H := Find_Bar;
+      Find_Field_H := Find_Field;
+      Find_Result_H := Find_Result;
+      Adi.Widget.Set_Visible (Find_Bar_H, False);
 
       Set_Default_Stylesheet_String (View_H, Default_CSS);
       --  A page that fails is dropped and this shown in its place.

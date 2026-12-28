@@ -3,6 +3,9 @@
 
 pragma Ada_2022;
 
+with Ada.Strings.Fixed;
+with GNAT.UTF_32;
+
 with Adi.Bidi;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.UTF8;
@@ -49,11 +52,13 @@ package body Adi.Widget.Html_View.Selection is
       end loop;
    end End_Of;
 
+   function Whole (Doc : Document_State) return Text_Selection is
+     (if Doc.Source_Nodes = 0 then (others => <>)
+      else (First => (Node => 1, Offset => 1), Last => End_Of (Doc, 1)));
+
    procedure Select_All (Doc : in out Document_State) is
    begin
-      Doc.Selected :=
-        (if Doc.Source_Nodes = 0 then (others => <>)
-         else (First => (Node => 1, Offset => 1), Last => End_Of (Doc, 1)));
+      Doc.Selected := Whole (Doc);
       Doc.Anchor := Doc.Selected.First;
    end Select_All;
 
@@ -230,13 +235,75 @@ package body Adi.Widget.Html_View.Selection is
       Select_Between (Self, (Low, 1), End_Of (Doc, High));
    end Select_Block;
 
-   function Text (Doc : Document_State) return String is
-      First : Text_Position renames Doc.Selected.First;
-      Last  : Text_Position renames Doc.Selected.Last;
+   --  Text in lower case, each character by the table of GNAT's runtime,
+   --  but for one whose lower case would take more or fewer bytes: offsets
+   --  in it hold for Text.
+   function Folded (Text : String) return String is
+      I    : Positive := Text'First;
+      Code : Natural;
+      Size : Positive;
+   begin
+      return Result : String := Text do
+         while I <= Text'Last loop
+            Size := 1;
+            if Text (I) in 'A' .. 'Z' then
+               Result (I) := Character'Val (Character'Pos (Text (I)) + 32);
+            elsif Text (I) > ASCII.DEL then
+               UTF8.Decode (Text, I, Code, Size);
+               declare
+                  Lower : constant Natural :=
+                    Natural (GNAT.UTF_32.UTF_32_To_Lower_Case (GNAT.UTF_32.UTF_32 (Code)));
+               begin
+                  if Lower /= Code and then UTF8.Encode (Lower)'Length = Size then
+                     Result (I .. I + Size - 1) := UTF8.Encode (Lower);
+                  end if;
+               end;
+            end if;
+            I := I + Size;
+         end loop;
+      end return;
+   end Folded;
+
+   NBSP : constant String := UTF8.Encode (16#A0#);
+
+   --  Text with a space for each no-break space.
+   function Spaced (Text : String) return String is
+      Result : Unbounded_String;
+      Low    : Positive := Text'First;
+      Hit    : Natural;
+   begin
+      loop
+         Hit := Ada.Strings.Fixed.Index (Text (Low .. Text'Last), NBSP);
+         exit when Hit = 0;
+         Append (Result, Text (Low .. Hit - 1) & ' ');
+         Low := Hit + NBSP'Length;
+      end loop;
+      return To_String (Result) & Text (Low .. Text'Last);
+   end Spaced;
+
+   --  A run in the text read, or a part of one, its first byte there at
+   --  At_Byte.
+   type Placed_Run is record
+      At_Byte : Positive;
+      Run     : Text_Run;
+   end record;
+   package Placed_Run_Vectors is new Ada.Containers.Vectors (Positive, Placed_Run);
+
+   --  The text of Span as Text gives it, or, for a search (Fold), Folded
+   --  and Spaced; and where the runs with text in it are. A no-break space
+   --  made a space is between two places, as collapsed white space is.
+   procedure Read
+     (Doc    : Document_State;
+      Span   : Text_Selection;
+      Fold   : Boolean;
+      Result : out Unbounded_String;
+      Places : out Placed_Run_Vectors.Vector)
+   is
+      First : Text_Position renames Span.First;
+      Last  : Text_Position renames Span.Last;
       --  In document order: layout leaves absolutes and floats out of it.
       Runs   : Text_Run_Vectors.Vector := Doc.Layout_Cache.Runs;
       Next   : Positive := 1;
-      Result : Unbounded_String;
       --  Line feeds, and a collapsed space, due before the next text.
       Breaks : Natural := 0;
       Space  : Boolean := False;
@@ -322,15 +389,34 @@ package body Adi.Widget.Html_View.Selection is
                Append (Result, ' ');
             end if;
             Space := False;
-            Append
-              (Result,
-               Slice (Doc.Nodes.Constant_Reference (Run.Start.Node).Text,
-                      Run.Start.Offset + From, Run.Start.Offset + To - 1));
+            declare
+               Piece : constant String :=
+                 Slice (Doc.Nodes.Constant_Reference (Run.Start.Node).Text,
+                        Run.Start.Offset + From, Run.Start.Offset + To - 1);
+               Low   : Positive := Piece'First;
+               Hit   : Natural;
+               Part  : Text_Run := Run;
+            begin
+               loop
+                  Hit := (if Fold then Ada.Strings.Fixed.Index (Piece (Low .. Piece'Last), NBSP)
+                          else 0);
+                  Part.Start.Offset := Run.Start.Offset + From + (Low - Piece'First);
+                  Part.Length := (if Hit = 0 then Piece'Last + 1 else Hit) - Low;
+                  Places.Append (Placed_Run'(At_Byte => Length (Result) + 1, Run => Part));
+                  Append (Result,
+                          (if Fold then Folded (Piece (Low .. Low + Part.Length - 1)) else Piece));
+                  exit when Hit = 0;
+                  Append (Result, ' ');
+                  Low := Hit + NBSP'Length;
+               end loop;
+            end;
          end if;
       end Put_Run;
    begin
+      Result := Null_Unbounded_String;
+      Places.Clear;
       if Runs.Is_Empty then
-         return "";
+         return;
       end if;
       Run_Sorting.Sort (Runs);
       for I in 1 .. Last.Node loop
@@ -355,8 +441,16 @@ package body Adi.Widget.Html_View.Selection is
          while Stop > 0 and then Element (Result, Stop) = ASCII.LF loop
             Stop := Stop - 1;
          end loop;
-         return Slice (Result, 1, Stop);
+         Head (Result, Stop);
       end;
+   end Read;
+
+   function Text (Doc : Document_State) return String is
+      Result : Unbounded_String;
+      Places : Placed_Run_Vectors.Vector;
+   begin
+      Read (Doc, Doc.Selected, Fold => False, Result => Result, Places => Places);
+      return To_String (Result);
    end Text;
 
    procedure Selected_Columns
@@ -376,6 +470,129 @@ package body Adi.Widget.Html_View.Selection is
       From := Column_Of (Sel.First);
       To := Natural'Max (From, Column_Of (Sel.Last));
    end Selected_Columns;
+
+   --  Scrolls a view that scrolls to the first line with something selected
+   --  on it, halfway down the view, unless all of it shows.
+   procedure Scroll_To_Selection (Self : in out Html_View) is
+      L        : Document_Layout renames Self.Doc.Layout_Cache;
+      Band     : Rectangle;
+      From, To : Natural := 0;
+   begin
+      for It of L.Items when It.Source in 1 .. L.Runs.Last_Index loop
+         Selected_Columns (Self.Doc.all, L.Runs (It.Source), Length (It.Text_Content), From, To);
+         if From < To then
+            Band := Line_Band (L.Runs (It.Source), It);
+            exit;
+         end if;
+      end loop;
+      --  A fling still running would carry the view on.
+      Self.Scroll_Velocity_Y := 0.0;
+      if From < To and then Is_Scroll_Enabled_Y (Self)
+        and then (Band.Y < Self.Scroll_Offset_Y
+                  or else Band.Y + Band.Height > Self.Scroll_Offset_Y + L.Viewport_H)
+      then
+         Set_Scroll_Offset_Y (Self, Band.Y + (Band.Height - L.Viewport_H) / 2.0);
+      end if;
+   end Scroll_To_Selection;
+
+   function Find
+     (Self : in out Html_View; Pattern : String; Step : Find_Step) return Boolean
+   is
+      Doc    : Document_State renames Self.Doc.all;
+      Key    : constant String := Spaced (Folded (Pattern));
+      Text   : Unbounded_String;
+      Places : Placed_Run_Vectors.Vector;
+      Match  : Natural := 0;
+
+      --  The byte of Text at P, or that ends the text before it.
+      function Byte_At (P : Text_Position) return Positive is
+      begin
+         for Place of reverse Places when not Precedes (P, Place.Run.Start) loop
+            return Place.At_Byte + Length_Before (Place.Run, P);
+         end loop;
+         return 1;
+      end Byte_At;
+
+      --  Where the search starts: without a selection, at the first text of
+      --  the document the view shows, or else below what it shows.
+      function Start return Positive is
+         L      : Document_Layout renames Doc.Layout_Cache;
+         Top    : Pixel_Type renames Self.Scroll_Offset_Y;
+         Best   : Text_Position;
+         Showed : Boolean := False;
+      begin
+         if Precedes (Doc.Selected.First, Doc.Selected.Last) then
+            return Byte_At
+              (if Step = Find_Next then Doc.Selected.Last else Doc.Selected.First);
+         end if;
+         for It of L.Items when It.Source in 1 .. L.Runs.Last_Index loop
+            declare
+               P     : Text_Position renames L.Runs (It.Source).Start;
+               Shows : constant Boolean := It.Geometry.Y < Top + L.Viewport_H;
+            begin
+               if It.Geometry.Y + It.Geometry.Height > Top
+                 and then (Best.Node = 0 or else Shows > Showed
+                           or else (Shows = Showed and then Precedes (P, Best)))
+               then
+                  Best := P;
+                  Showed := Shows;
+               end if;
+            end;
+         end loop;
+         return Byte_At (Best);
+      end Start;
+
+      --  What the match covers: a separator at either end of it is what
+      --  the document has between the runs around it.
+      function Matched return Text_Selection is
+         Stop   : constant Positive := Match + Key'Length;
+         Result : Text_Selection := (First | Last => Places.First_Element.Run.Start);
+      begin
+         for Place of Places loop
+            if Place.At_Byte <= Match then
+               Result.First := Place.Run.Start;
+               Result.First.Offset :=
+                 @ + Natural'Min (Match - Place.At_Byte, Place.Run.Length);
+            end if;
+            Result.Last := Place.Run.Start;
+            exit when Place.At_Byte >= Stop;
+            Result.Last.Offset := @ + Natural'Min (Stop - Place.At_Byte, Place.Run.Length);
+            exit when Place.At_Byte + Place.Run.Length >= Stop;
+         end loop;
+         return Result;
+      end Matched;
+   begin
+      if Key /= "" then
+         Read (Doc, Whole (Doc), Fold => True, Result => Text, Places => Places);
+      end if;
+      if not Places.Is_Empty then
+         declare
+            From : constant Positive := Start;
+         begin
+            if Step = Find_Previous then
+               Match := (if From = 1 then 0 else Index (Text, Key, From - 1, Ada.Strings.Backward));
+            elsif From <= Length (Text) then
+               Match := Index (Text, Key, From);
+            end if;
+         end;
+         --  Around the end.
+         if Match = 0 then
+            Match := Index (Text, Key, (if Step = Find_Previous then Ada.Strings.Backward
+                                        else Ada.Strings.Forward));
+         end if;
+      end if;
+      if Match = 0 then
+         Select_Between (Self, (others => <>), (others => <>));
+         return False;
+      end if;
+      declare
+         Found : constant Text_Selection := Matched;
+      begin
+         Select_Between (Self, Found.First, Found.Last);
+      end;
+      Scroll_To_Selection (Self);
+      return True;
+   end Find;
 
    function Edge_Of (Self : in out Html_View; It : Item; Column : Natural) return Pixel_Type is
       use type Adi.Bidi.Shaping;

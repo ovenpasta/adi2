@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.SDL.Events;
 with Adi.Widget;
 with Adi.Widget.Button;
 with Adi.Widget.Html_View;
@@ -50,6 +51,9 @@ package Browser_Session is
       Status  : Adi.Widget.Label.Label_Handle;
       Back, Forward, Reload : Adi.Widget.Button.Button_Handle;
       Spinner : Adi.Widget.RLottie.RLottie_Handle;
+      Find_Bar    : Adi.Widget.Widget_Handle;
+      Find_Field  : Adi.Widget.Text_Input.Text_Input_Handle;
+      Find_Result : Adi.Widget.Label.Label_Handle;
       Default_CSS : String);
 
    --  The address bar's text, read as Browser_URLs.Classify reads it:
@@ -96,5 +100,16 @@ package Browser_Session is
    procedure On_Forward (W : Adi.Widget.Widget_Handle);
    procedure On_Reload (W : Adi.Widget.Widget_Handle);
    procedure On_Go (W : Adi.Widget.Widget_Handle);
+
+   --  Find in page. The window's keys: Ctrl+F opens the bar, Escape closes
+   --  it, and in its field Enter goes to the next match and Shift+Enter
+   --  to the previous. A change of the field's text finds as it is typed.
+   procedure On_Key
+     (Scancode : Adi.SDL.Events.SDL_Scancode;
+      Keycode  : Adi.SDL.Events.SDL_Keycode;
+      Key_Mod  : Adi.SDL.Events.SDL_Keymod;
+      Repeat   : Boolean;
+      Handled  : in out Boolean);
+   procedure On_Find_Changed (W : Adi.Widget.Widget_Handle; Text : String);
 
 end Browser_Session;

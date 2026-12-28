@@ -78,7 +78,7 @@ binary. Nothing here uploads anything.
   (`emscripten_sleep`). Runs the desktop examples verbatim: their
   locals and nested callbacks survive because main's stack never
   unwinds. The showcase defaults to this mode since its examples are
-  desktop code reused unchanged. Requires a JSPI-capable browser.
+  desktop code reused unchanged. Requires a browser with JSPI, below.
 
 JSPI (JavaScript Promise Integration) is the WebAssembly standard for
 **stack switching**: when wasm calls a suspending import — here
@@ -89,17 +89,19 @@ native blocking `Run` works unchanged: main's stack, with every example
 local and nested callback frame, physically persists between frames
 instead of being unwound. It is a VM feature rather than code
 instrumentation, which is also why it composes with
-`-fwasm-exceptions`. The proposal reached Phase 4 in 2026.
+`-fwasm-exceptions`. The proposal is finished (phase 5).
 
-| Engine                   | JSPI status                                    |
-|--------------------------|------------------------------------------------|
-| Chrome / Edge / Chromium | Shipped by default since Chrome 137            |
-| Firefox                  | Firefox 139, behind `javascript.options.wasm_js_promise_integration` |
-| Safari                   | Not yet; WebKit objection withdrawn, engineer assigned |
-| Node.js                  | Behind the V8 JSPI flag                        |
+| Engine                   | JSPI on by default since |
+|--------------------------|--------------------------|
+| Chrome / Edge / Chromium | 137                      |
+| Firefox                  | 153                      |
+| Safari                   | 27                       |
+| Node.js                  | 26                       |
+
+From [webassembly.org/features](https://webassembly.org/features/).
 
 Hoisting the examples' captured state to package level would let the
-showcase run under `callbacks` everywhere; not done. A page-side
+showcase run under `callbacks` in older browsers too; not done. A page-side
 feature detect (`"Suspending" in WebAssembly`) can pick between two
 builds if you ship both.
 

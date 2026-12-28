@@ -310,9 +310,9 @@ Important flags:
 - `-sASYNCIFY` -- legacy; adds ~50% runtime overhead and does NOT
   compose with `-fwasm-exceptions`. For blocking loops use
   `-sJSPI -sJSPI_EXPORTS=main` instead (VM-level stack switching,
-  composes with wasm EH; Phase 4 standard, shipped in Chromium,
-  flagged in Firefox, Safari pending — see `README.md`, "Main-loop
-  modes"). With SDL main callbacks you need neither.
+  composes with wasm EH; in current Chrome, Firefox and Safari — see
+  `README.md`, "Main-loop modes"). With SDL main callbacks you need
+  neither.
 - `-sNODERAWFS=1` -- CLI builds under Node get transparent access to the
   real filesystem (`hac_cli` uses this).
 

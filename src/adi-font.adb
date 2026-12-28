@@ -1529,9 +1529,17 @@ package body Adi.Font is
          end loop;
          return False;
       end Take;
+
+      --  Family's face of the weight asked for; of a bold one, the
+      --  nearest bold face there is, heavier ones first (CSS Fonts 4, 5.2).
+      function Take_Weight (Family : Font_Handle) return Boolean is
+        (if Needs_Bold (Attrs.Weight)
+         then (for some W in Attrs.Weight .. Weight_Black => Take (Family, W))
+           or else (for some W in reverse Weight_Semi_Bold .. Attrs.Weight => Take (Family, W))
+         else Take (Family, Attrs.Weight));
    begin
       if H /= Null_Font then
-         if Take (H, Attrs.Weight) then
+         if Take_Weight (H) then
             Weight_Matched := True;
             Style_Matched := True;
          elsif Needs_Italic (Attrs.Style) then
@@ -1540,7 +1548,7 @@ package body Adi.Font is
             declare
                S : constant Font_Handle := Slant_Family (H);
             begin
-               if Take (S, Attrs.Weight) then
+               if Take_Weight (S) then
                   Weight_Matched := True;
                   Style_Matched := True;
                elsif Take (S, Weight_Normal) then

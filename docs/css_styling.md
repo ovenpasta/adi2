@@ -2199,7 +2199,7 @@ H : Font_Handle := Adi.Font.Load_Asset ("fonts/custom.ttf", Name => "My Font");
 
 #### Face Matching
 
-A request takes the family's face of its weight and style. Italic and oblique stand for each other. Bold italic without a bold-italic face takes the italic face, emboldened. A family with no slanted face that a generic family lists (`sans-serif`, `serif`, `monospace`, ...) takes the slanted face of the next family in that list that has one. SDL_ttf slants a regular face only when nothing has one. Its renderer text engine draws that slant squeezed in SDL_ttf 3.2.2.
+A request takes the family's face of its weight and style. A weight of 600 or more without its face takes the family's nearest bold face, heavier ones first; the regular one is emboldened only where there is none. Italic and oblique stand for each other. Bold italic without a bold-italic face takes the italic face, emboldened. A family with no slanted face that a generic family lists (`sans-serif`, `serif`, `monospace`, ...) takes the slanted face of the next family in that list that has one. SDL_ttf slants a regular face only when nothing has one. Its renderer text engine draws that slant squeezed in SDL_ttf 3.2.2.
 
 #### Glyph Fallback
 

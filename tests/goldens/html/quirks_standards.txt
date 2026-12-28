@@ -124,8 +124,8 @@
 123: TEXT_ITEM TEXT_PART z=1 [281.50,290.33 7.00x18.00] override wrap=FALSE off=0.00,0.00 text="p"
 124: TEXT_ITEM TEXT_PART z=1 [288.50,290.33 70.00x18.00] override wrap=FALSE off=0.00,0.00 text=" align=center"
 125: PANEL_ITEM ANY_PART z=0 [48.00,324.93 544.00x23.40] override
-126: TEXT_ITEM TEXT_PART z=1 [491.00,325.93 18.00x21.00] override wrap=FALSE off=0.00,0.00 text="h3"
-127: TEXT_ITEM TEXT_PART z=1 [509.00,325.93 83.00x21.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
+126: TEXT_ITEM TEXT_PART z=1 [496.00,325.93 17.00x21.00] override wrap=FALSE off=0.00,0.00 text="h3"
+127: TEXT_ITEM TEXT_PART z=1 [513.00,325.93 79.00x21.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
 128: TEXT_ITEM TEXT_PART z=1 [197.00,392.93 39.00x33.00] override wrap=FALSE off=0.00,0.00 text="font"
 129: TEXT_ITEM TEXT_PART z=1 [236.00,392.93 65.00x33.00] override wrap=FALSE off=0.00,0.00 text=" size=5"
 130: TEXT_ITEM TEXT_PART z=1 [301.00,392.93 61.00x33.00] override wrap=FALSE off=0.00,0.00 text=" green"
@@ -276,8 +276,8 @@ doc: 640.00x505.93 scroll_h=2000.00
 123: TEXT_ITEM TEXT_PART z=1 [121.50,350.33 7.00x18.00] override wrap=FALSE off=0.00,0.00 text="p"
 124: TEXT_ITEM TEXT_PART z=1 [128.50,350.33 70.00x18.00] override wrap=FALSE off=0.00,0.00 text=" align=center"
 125: PANEL_ITEM ANY_PART z=0 [24.00,384.93 272.00x23.40] override
-126: TEXT_ITEM TEXT_PART z=1 [195.00,385.93 18.00x21.00] override wrap=FALSE off=0.00,0.00 text="h3"
-127: TEXT_ITEM TEXT_PART z=1 [213.00,385.93 83.00x21.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
+126: TEXT_ITEM TEXT_PART z=1 [200.00,385.93 17.00x21.00] override wrap=FALSE off=0.00,0.00 text="h3"
+127: TEXT_ITEM TEXT_PART z=1 [217.00,385.93 79.00x21.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
 128: TEXT_ITEM TEXT_PART z=1 [37.00,452.93 39.00x33.00] override wrap=FALSE off=0.00,0.00 text="font"
 129: TEXT_ITEM TEXT_PART z=1 [76.00,452.93 65.00x33.00] override wrap=FALSE off=0.00,0.00 text=" size=5"
 130: TEXT_ITEM TEXT_PART z=1 [141.00,452.93 61.00x33.00] override wrap=FALSE off=0.00,0.00 text=" green"
@@ -428,8 +428,8 @@ doc: 320.00x565.93 scroll_h=2000.00
 123: TEXT_ITEM TEXT_PART z=1 [563.00,580.67 14.00x36.00] override wrap=FALSE off=0.00,0.00 text="p"
 124: TEXT_ITEM TEXT_PART z=1 [577.00,580.67 140.00x36.00] override wrap=FALSE off=0.00,0.00 text=" align=center"
 125: PANEL_ITEM ANY_PART z=0 [96.00,649.87 1088.00x46.80] override
-126: TEXT_ITEM TEXT_PART z=1 [969.00,650.87 38.00x43.00] override wrap=FALSE off=0.00,0.00 text="h3"
-127: TEXT_ITEM TEXT_PART z=1 [1007.00,650.87 177.00x43.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
+126: TEXT_ITEM TEXT_PART z=1 [993.00,650.87 34.00x43.00] override wrap=FALSE off=0.00,0.00 text="h3"
+127: TEXT_ITEM TEXT_PART z=1 [1027.00,650.87 157.00x43.00] override wrap=FALSE off=0.00,0.00 text=" align=right"
 128: TEXT_ITEM TEXT_PART z=1 [391.00,784.87 79.00x66.00] override wrap=FALSE off=0.00,0.00 text="font"
 129: TEXT_ITEM TEXT_PART z=1 [470.00,784.87 131.00x66.00] override wrap=FALSE off=0.00,0.00 text=" size=5"
 130: TEXT_ITEM TEXT_PART z=1 [601.00,784.87 122.00x66.00] override wrap=FALSE off=0.00,0.00 text=" green"

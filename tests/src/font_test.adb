@@ -1228,6 +1228,13 @@ begin
            ((Flags (F) and TTF_STYLE_ITALIC) = 0 and then Face_Style (F) = "Regular",
             "an upright request never takes the slanted face");
       end;
+
+      Adi.Font.Register_Variant (Italics, Weight_Bold, Style_Normal, Dir & "OpenSans-Bold.ttf");
+      for W in Weight_Semi_Bold .. Weight_Black loop
+         Test_Support.Assert
+           (Face_Style (Of_Style (Italics, W, Style_Normal)) = "Bold",
+            "the nearest bold face before an emboldened regular one:" & W'Image);
+      end loop;
    end;
 
    --  A family of a generic's list with no slanted face of its own takes

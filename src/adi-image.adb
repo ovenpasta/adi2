@@ -8,6 +8,7 @@ with System.Storage_Elements;
 with Interfaces.C.Strings;
 with Adi.Clock;
 with Adi.Log;
+with Adi.Render_Device.SDL;
 with Adi.SDL;       use Adi.SDL;
 with Adi.SDL.Render; use Adi.SDL.Render;
 with Adi.SDL.IO;    use Adi.SDL.IO;
@@ -567,44 +568,31 @@ package body Adi.Image is
    end Build_Raster;
 
    function Build_SVG
-     (Img      : Image'Class;
-      Renderer : SDL_Renderer_Ptr;
-      W, H     : Positive) return SDL_Texture_Ptr
+     (Img    : Image'Class;
+      Device : Adi.Render_Device.Device_Access;
+      W, H   : Positive) return SDL_Texture_Ptr
    is
       Pixels  : Adi.SVG.Pixel_Buffer_Access := null;
       Texture : SDL_Texture_Ptr;
-      Success : Adi.SDL.C_bool;
    begin
       Pixels := Adi.SVG.Render_ARGB32 (Img.SVG.all, W, H, Img.SVG_Color);
       if Pixels = null then
          return null;
       end if;
 
-      Texture := SDL_CreateTexture
-        (Renderer    => Renderer,
-         Format      => SDL_PIXELFORMAT_ARGB8888,
-         Access_Mode => SDL_TEXTUREACCESS_STATIC,
-         W           => int (W),
-         H           => int (H));
-      if Texture = null then
-         Free_Pixels (Pixels);
-         return null;
-      end if;
-
-      Success := SDL_UpdateTexture
-        (Texture => Texture,
-         Rect    => null,
-         Pixels  => Pixels.all'Address,
-         Pitch   => int (W * 4));
+      Texture := Adi.Render_Device.SDL.To_SDL
+        (Device.Create_Texture (Pixels.all'Address, W, H, Pitch => W * 4));
       Free_Pixels (Pixels);
 
-      if not Success then
-         SDL_DestroyTexture (Texture);
-         return null;
+      if Texture /= null then
+         --  SDL's own mode: pixel art is not a device Filter.
+         declare
+            Unused : constant Adi.SDL.C_bool :=
+              SDL_SetTextureScaleMode (Texture, To_SDL (Img.Scaling));
+         begin
+            null;
+         end;
       end if;
-
-      --  Scale mode only; an SVG texture takes no blend mode.
-      Success := SDL_SetTextureScaleMode (Texture, To_SDL (Img.Scaling));
       return Texture;
    end Build_SVG;
 
@@ -681,7 +669,9 @@ package body Adi.Image is
             --  result.
             Started : constant Adi.Clock.Time := Adi.Clock.Now;
             Built   : constant SDL_Texture_Ptr :=
-              (if Is_SVG then Build_SVG (Img, Renderer, Target_W, Target_H)
+              (if Is_SVG
+               then Build_SVG
+                      (Img, Adi.Render.Get_Device (Ctx), Target_W, Target_H)
                else Build_Raster (Img, Renderer));
             Took    : constant Adi.Clock.Time_Span := Adi.Clock.Now - Started;
 

@@ -21,6 +21,8 @@ with Adi.Log;
 with Adi.Clock;
 with Adi.Shadow;
 with Adi.Texture_Cache;
+with Adi.Render_Device; use Adi.Render_Device;
+with Adi.Render_Device.SDL;
 with Adi.SDL; use Adi.SDL;
 with Adi.SDL.Render; use Adi.SDL.Render;
 with Adi.SDL.Pixelformat; use Adi.SDL.Pixelformat;
@@ -888,7 +890,7 @@ package body Adi.Widget is
      (Text_Item, Image_Item, Item_List, Widget_Tree);
 
    procedure Save_Clip
-     (Renderer    : SDL_Renderer_Ptr;
+     (Renderer    : Device_Access;
       Prev        : access Adi.SDL.SDL_Rect;
       Was_Enabled : out Boolean;
       Saved       : out Boolean;
@@ -901,7 +903,7 @@ package body Adi.Widget is
    --  caller's idea of the renderer state stays truthful; the caller
    --  decides whether to draw anyway.
    function Set_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : access Adi.SDL.SDL_Rect;
       Site     : Clip_Site) return Boolean;
 
@@ -909,12 +911,12 @@ package body Adi.Widget is
    --  act on the result: skipping the content would hide the fault
    --  rather than fix it, so they let it render and overflow visibly.
    procedure Set_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : access Adi.SDL.SDL_Rect;
       Site     : Clip_Site);
 
    procedure Restore_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Prev     : access Adi.SDL.SDL_Rect;
       Saved    : Boolean;
       Site     : Clip_Site);
@@ -924,29 +926,51 @@ package body Adi.Widget is
    --  operations above, never by their callers.
    procedure Report_Clip_Failure (Op : Clip_Op; Site : Clip_Site);
 
+   function To_Texture
+     (Item : SDL_Texture_Ptr) return Texture
+      renames Adi.Render_Device.SDL.To_Texture;
+
+   --  A rectangle of less than no width or height holds no pixel.
+   function To_Pixels (R : Adi.SDL.SDL_Rect) return Pixel_Rectangle is
+     (Integer (R.x), Integer (R.y),
+      Natural'Max (0, Integer (R.w)), Natural'Max (0, Integer (R.h)));
+
+   --  Renderer's clip, or unclipped its target's area, when it can say.
+   function Get_View
+     (Renderer : Device_Access;
+      View     : access Adi.SDL.SDL_Rect) return Boolean
+   is
+      Item : Pixel_Rectangle;
+   begin
+      if not Renderer.Get_Clip (Item) then
+         return False;
+      end if;
+      View.all :=
+        (int (Item.X), int (Item.Y), int (Item.Width), int (Item.Height));
+      return True;
+   end Get_View;
+
    procedure Save_Clip
-     (Renderer    : SDL_Renderer_Ptr;
+     (Renderer    : Device_Access;
       Prev        : access Adi.SDL.SDL_Rect;
       Was_Enabled : out Boolean;
       Saved       : out Boolean;
       Site        : Clip_Site) is
    begin
       Prev.all := (0, 0, 0, 0);
-      Was_Enabled := Boolean (SDL_RenderClipEnabled (Renderer));
-      Saved :=
-        Was_Enabled and then Boolean (SDL_GetRenderClipRect (Renderer, Prev));
+      Was_Enabled := Renderer.Is_Clipped;
+      Saved := Was_Enabled and then Get_View (Renderer, Prev);
       if Was_Enabled and then not Saved then
          Report_Clip_Failure (Save, Site);
       end if;
    end Save_Clip;
 
    function Set_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : access Adi.SDL.SDL_Rect;
       Site     : Clip_Site) return Boolean
    is
-      Ok : constant Boolean :=
-        Boolean (SDL_SetRenderClipRect (Renderer, Rect));
+      Ok : constant Boolean := Renderer.Set_Clip (To_Pixels (Rect.all));
    begin
       if not Ok then
          Report_Clip_Failure (Narrow, Site);
@@ -955,7 +979,7 @@ package body Adi.Widget is
    end Set_Clip;
 
    procedure Set_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : access Adi.SDL.SDL_Rect;
       Site     : Clip_Site)
    is
@@ -965,19 +989,16 @@ package body Adi.Widget is
    end Set_Clip;
 
    procedure Restore_Clip
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Prev     : access Adi.SDL.SDL_Rect;
       Saved    : Boolean;
       Site     : Clip_Site)
    is
-      Ok : Adi.SDL.C_bool;
+      Ok : constant Boolean :=
+        (if Saved then Renderer.Set_Clip (To_Pixels (Prev.all))
+         else Renderer.Clear_Clip);
    begin
-      if Saved then
-         Ok := SDL_SetRenderClipRect (Renderer, Prev);
-      else
-         Ok := SDL_SetRenderClipRect (Renderer, null);
-      end if;
-      if not Boolean (Ok) then
+      if not Ok then
          Report_Clip_Failure (Restore, Site);
       end if;
    end Restore_Clip;
@@ -1003,9 +1024,9 @@ package body Adi.Widget is
    ---------------------------------------------------------------------------
 
    function Generate_Shadow_Texture
-      (Renderer : SDL_Renderer_Ptr;
+      (Renderer : Device_Access;
        Blur     : Natural;
-       Radius   : Natural) return SDL_Texture_Ptr
+       Radius   : Natural) return Texture
    is
       Geom     : constant Adi.Shadow.Geometry :=
          Adi.Shadow.Geometry_For (Blur, Radius);
@@ -1014,24 +1035,22 @@ package body Adi.Widget is
          Adi.Shadow.Build_Mask (Blur, Radius);
 
       Surface : SDL_Surface_Ptr;
-      Texture : SDL_Texture_Ptr;
-      Unused : Adi.SDL.C_bool;
+      Result  : Texture;
 
-      --  Pack pixel from RGBA components (RGBA32 = ABGR8888 on little-endian:
-      --  bytes in memory are R, G, B, A)
+      --  An ARGB8888 pixel
       function Pack_Pixel (R, G, B, A : Uint8) return Uint32 is
       begin
-         return Uint32 (R)
+         return Uint32 (B)
             or (Uint32 (G) * 256)
-            or (Uint32 (B) * 65536)
+            or (Uint32 (R) * 65536)
             or (Uint32 (A) * 16777216);
       end Pack_Pixel;
 
    begin
       Surface := SDL_CreateSurface
-         (int (Tex_Size), int (Tex_Size), SDL_PIXELFORMAT_RGBA32);
+         (int (Tex_Size), int (Tex_Size), SDL_PIXELFORMAT_ARGB8888);
       if Surface = null then
-         return null;
+         return No_Texture;
       end if;
 
       declare
@@ -1062,17 +1081,10 @@ package body Adi.Widget is
          end loop;
       end;
 
-      Texture := SDL_CreateTextureFromSurface (Renderer, Surface);
+      Result := Renderer.Create_Texture
+        (Surface.pixels, Tex_Size, Tex_Size, Positive (Surface.pitch));
       SDL_DestroySurface (Surface);
-
-      if Texture = null then
-         return null;
-      end if;
-
-      Unused := SDL_SetTextureBlendMode (Texture, SDL_BLENDMODE_BLEND);
-      Unused := SDL_SetTextureScaleMode (Texture, SDL_SCALEMODE_LINEAR);
-
-      return Texture;
+      return Result;
    end Generate_Shadow_Texture;
 
    ---------------------------------------------------------------------------
@@ -1089,8 +1101,8 @@ package body Adi.Widget is
    --  Hole's own fill starts. Corners go row by row and fade over a pixel
    --  of the arc, or beneath the Hidden pixels inside it.
    procedure Render_Nine_Grid_Outside
-     (Renderer           : SDL_Renderer_Ptr;
-      Texture            : SDL_Texture_Ptr;
+     (Renderer           : Device_Access;
+      Texture            : Adi.Render_Device.Texture;
       Tex_Size           : Float;
       Border_X, Border_Y : Float;
       Scale              : Float;
@@ -1098,7 +1110,7 @@ package body Adi.Widget is
       Hole               : SDL_FRect;
       Radii              : Corner_Pixels;
       Hidden             : Float;
-      Color              : SDL_FColor);
+      Color              : Float_Color);
 
    --  The outer shadow of a box, seen only outside its border edge (CSS
    --  Backgrounds 3, 7.1).
@@ -1107,7 +1119,7 @@ package body Adi.Widget is
        Geom  : Rectangle;
        Style : Resolved_Style)
    is
-      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Renderer : constant Device_Access := Get_Device (Ctx);
       Shadow   : Box_Shadow_Value renames Style.Box_Shadow;
 
       --  Resolved once, shared with whatever decides this is worth
@@ -1165,7 +1177,7 @@ package body Adi.Widget is
          Extent_B => Effective_Rad,
          others   => <>);
 
-      --  RGBA32, one texture, no padding beyond the surface pitch.
+      --  ARGB8888, one texture, no padding beyond the surface pitch.
       use type Adi.Texture_Cache.Byte_Count;
       use type Adi.Clock.Time;
 
@@ -1179,11 +1191,11 @@ package body Adi.Widget is
 
       --  Set when the cache declines the texture; the caller then owns it and
       --  destroys it after this draw.
-      Unowned : SDL_Texture_Ptr := null;
+      Unowned : Texture := No_Texture;
 
       Dst : aliased SDL_FRect;
 
-      procedure Draw (Texture : SDL_Texture_Ptr) is
+      procedure Draw (Texture : Adi.Render_Device.Texture) is
          Hidden : constant Float := Hidden_Depth (Style);
          --  Beneath an opaque box the hole need not follow the corners: a
          --  square one inside them is cheaper
@@ -1238,16 +1250,16 @@ package body Adi.Widget is
             --  the mask, the surface, the upload and the mode calls all
             --  have to be repeated if this is evicted.
             Started : constant Adi.Clock.Time := Adi.Clock.Now;
-            Built   : constant SDL_Texture_Ptr :=
+            Built   : constant Texture :=
               Generate_Shadow_Texture (Renderer, Blur_Px, Effective_Rad);
             Took    : constant Adi.Clock.Time_Span := Adi.Clock.Now - Started;
          begin
-            if Built = null then
+            if Built = No_Texture then
                return;
             end if;
 
             Handle := Store_Texture
-              (Ctx, Key, Built,
+              (Ctx, Key, Adi.Render_Device.SDL.To_SDL (Built),
                Width      => Shadow_Geom.Tex_Size,
                Height     => Shadow_Geom.Tex_Size,
                Bytes      => Charge,
@@ -1261,9 +1273,9 @@ package body Adi.Widget is
          end;
       end if;
 
-      if Unowned /= null then
+      if Unowned /= No_Texture then
          Draw (Unowned);
-         SDL_DestroyTexture (Unowned);
+         Renderer.Destroy_Texture (Unowned);
          return;
       end if;
 
@@ -1275,7 +1287,7 @@ package body Adi.Widget is
            Borrow_Texture (Ctx, Handle);
       begin
          if Ref.Texture /= null then
-            Draw (Ref.Texture);
+            Draw (To_Texture (Ref.Texture));
          end if;
       end;
    end Render_Box_Shadow;
@@ -2976,7 +2988,7 @@ package body Adi.Widget is
    end Item_Is_Rendered;
 
    function Build_Content_Clip_Rect
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
      Content  : Rectangle;
       Clip_X   : Boolean;
       Clip_Y   : Boolean;
@@ -2985,7 +2997,6 @@ package body Adi.Widget is
       Out_Clip : out Adi.SDL.SDL_Rect) return Boolean
    is
       Viewport : aliased Adi.SDL.SDL_Rect;
-      Success  : Adi.SDL.C_bool;
       X1, Y1, X2, Y2 : Integer;
       Prev_X1 : Integer := 0;
       Prev_Y1 : Integer := 0;
@@ -2999,8 +3010,7 @@ package body Adi.Widget is
       end if;
 
       if not Prev_Saved then
-         Success := SDL_GetRenderViewport (Renderer, Viewport'Access);
-         if not Boolean (Success)
+         if not Get_View (Renderer, Viewport'Access)
            or else Integer (Viewport.w) <= 0
            or else Integer (Viewport.h) <= 0
          then
@@ -4601,7 +4611,7 @@ package body Adi.Widget is
    end CSS_Color_To_SDL;
 
    function CSS_Color_To_SDL_F
-     (C : Color_Value; Opacity : Float) return SDL_FColor
+     (C : Color_Value; Opacity : Float) return Float_Color
    is
       Rn, Gn, Bn : Natural := 0;
       An         : Float   := 1.0;
@@ -4663,70 +4673,28 @@ package body Adi.Widget is
       R, G, B, A : Uint8 := 0;
    end record;
 
-   type FRect_Array is array (Positive range <>) of aliased SDL_FRect;
+   function To_Rectangle (R : SDL_FRect) return Rectangle is
+     (Pixel_Type (R.x), Pixel_Type (R.y), Pixel_Type (R.w), Pixel_Type (R.h));
 
-   --  Fills Rects, which do not overlap unless C is opaque. It sets the
-   --  blend mode as it sets the colour, so nothing depends on what the
-   --  drawing before left: NONE for an opaque colour, the same pixels and
-   --  the faster fill. A transparent one draws nothing.
+   function To_Color (C : RGBA_8) return Float_Color is
+     (Float (C.R) / 255.0, Float (C.G) / 255.0,
+      Float (C.B) / 255.0, Float (C.A) / 255.0);
+
+   --  Fills Rects, which do not overlap unless C is opaque: Replace for an
+   --  opaque colour, the same pixels and the faster fill. A transparent
+   --  one draws nothing.
    procedure Fill_Rects
-     (Renderer : SDL_Renderer_Ptr; Rects : FRect_Array; C : RGBA_8) is
+     (Renderer : Device_Access; Rects : Rectangle_List; C : RGBA_8) is
    begin
       if C.A = 0 or else Rects'Length = 0 then
          return;
       end if;
-      SDL_Assert (SDL_SetRenderDrawBlendMode
-                    (Renderer,
-                     (if C.A = 255 then SDL_BLENDMODE_NONE
-                      else SDL_BLENDMODE_BLEND)),
-                  "SDL_SetRenderDrawBlendMode");
-      SDL_Assert (SDL_SetRenderDrawColor (Renderer, C.R, C.G, C.B, C.A),
-                  "SDL_SetRenderDrawColor");
-      SDL_Assert (SDL_RenderFillRects
-                    (Renderer, Rects (Rects'First)'Access, Rects'Length),
-                  "SDL_RenderFillRects");
+      Renderer.Fill_Rectangles
+        (Rects, To_Color (C), (if C.A = 255 then Replace else Over));
    end Fill_Rects;
 
-   function Is_Software (Renderer : SDL_Renderer_Ptr) return Boolean is
-      use Interfaces.C.Strings;
-      Name : constant chars_ptr := SDL_GetRendererName (Renderer);
-   begin
-      return Name /= Null_Ptr and then String'(Value (Name)) = "software";
-   end Is_Software;
-
-   --  Untextured triangles. SDL's software renderer truncates each corner
-   --  to a pixel: a hair more keeps the end of an arc, 22.999998, on its
-   --  line. From SDL 3.4 on it draws two that make a rectangle of one
-   --  colour by its position and its size, truncated apart, which can leave
-   --  a line bare before the next piece: a colour a hair off, less than a
-   --  level, keeps them triangles.
-   procedure Render_Triangles
-     (Renderer : SDL_Renderer_Ptr;
-      Verts    : in out SDL_Vertex_Array;
-      Idxs     : Int_Array)
-   is
-      Hair   : constant := 1.0 / 256.0;
-      Unused : Adi.SDL.C_bool;
-   begin
-      if Idxs'Length = 0 then
-         return;
-      end if;
-      if Is_Software (Renderer) then
-         for I in Verts'Range loop
-            Verts (I).position.x := @ + Hair;
-            Verts (I).position.y := @ + Hair;
-            if I mod 2 = 1 then
-               Verts (I).color.r := @ - Hair / 256.0;
-            end if;
-         end loop;
-      end if;
-      Unused := SDL_RenderGeometry
-        (Renderer, null, Verts (Verts'First)'Access, Verts'Length,
-         Idxs (Idxs'First)'Access, Idxs'Length);
-   end Render_Triangles;
-
    procedure Render_Rounded_Rect
-      (Renderer      : SDL_Renderer_Ptr;
+      (Renderer      : Device_Access;
        Rect          : SDL_FRect;
        Corner_Radius : Float;
        R, G, B, A    : Uint8;
@@ -4750,19 +4718,19 @@ package body Adi.Widget is
       Total_Indices : constant Natural :=
          6 + 24 + 4 * Num_Seg * 3;
 
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
 
       VI : Natural := 0;
       II : Natural := 0;
 
-      FC : constant SDL_FColor :=
+      FC : constant Float_Color :=
          (r => Float (R) / 255.0,
           g => Float (G) / 255.0,
           b => Float (B) / 255.0,
           a => Float (A) / 255.0);
 
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       procedure Add_Vertex (X, Y : Float) is
       begin
@@ -4823,7 +4791,7 @@ package body Adi.Widget is
       end if;
 
       if Rad < 1.0 then
-         Fill_Rects (Renderer, [Rect], (R, G, B, A));
+         Fill_Rects (Renderer, [To_Rectangle (Rect)], (R, G, B, A));
          return;
       end if;
 
@@ -4844,10 +4812,7 @@ package body Adi.Widget is
       --  Bottom-left corner: arc from PI/2 to PI
       Add_Corner_Fan (X0 + Rad, Y1 - Rad, Ada.Numerics.Pi / 2.0);
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Rect;
 
    --  Rounded rectangle with per-corner radii using center-fan triangulation.
@@ -4857,7 +4822,7 @@ package body Adi.Widget is
    --  that are harmlessly discarded by the GPU.
 
    procedure Render_Rounded_Rect
-      (Renderer : SDL_Renderer_Ptr;
+      (Renderer : Device_Access;
        Rect     : SDL_FRect;
        Radii    : Corner_Pixels;
        R, G, B, A : Uint8;
@@ -4884,19 +4849,19 @@ package body Adi.Widget is
       Total_Verts   : constant Natural := N_Outline + 1;
       Total_Indices : constant Natural := N_Outline * 3;
 
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
 
       VI : Natural := 0;
       II : Natural := 0;
 
-      FC : constant SDL_FColor :=
+      FC : constant Float_Color :=
          (r => Float (R) / 255.0,
           g => Float (G) / 255.0,
           b => Float (B) / 255.0,
           a => Float (A) / 255.0);
 
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       procedure Add_Vertex (X, Y : Float) is
       begin
@@ -4928,7 +4893,7 @@ package body Adi.Widget is
       end if;
 
       if Max_R < 1.0 then
-         Fill_Rects (Renderer, [Rect], (R, G, B, A));
+         Fill_Rects (Renderer, [To_Rectangle (Rect)], (R, G, B, A));
          return;
       end if;
 
@@ -4990,14 +4955,11 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Rect;
 
    procedure Render_Rounded_Border_Ring
-      (Renderer       : SDL_Renderer_Ptr;
+      (Renderer       : Device_Access;
        Outer_Rect     : SDL_FRect;
        Inner_Rect     : SDL_FRect;
        Outer_Radii    : Corner_Pixels;
@@ -5033,19 +4995,19 @@ package body Adi.Widget is
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;  --  2 triangles per segment
 
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
 
       VI : Natural := 0;
       II : Natural := 0;
 
-      FC : constant SDL_FColor :=
+      FC : constant Float_Color :=
          (r => Float (R) / 255.0,
           g => Float (G) / 255.0,
           b => Float (B) / 255.0,
           a => Float (A) / 255.0);
 
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       procedure Add_Vertex (X, Y : Float) is
       begin
@@ -5179,10 +5141,7 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Border_Ring;
 
    --  Render a 1px anti-aliasing fringe along the edge of a rounded
@@ -5191,7 +5150,7 @@ package body Adi.Widget is
    --  alpha = 0).  When Inward is False (default) the fringe extends outward;
    --  when True it extends inward (for inner border edges).
    procedure Render_AA_Fringe
-      (Renderer     : SDL_Renderer_Ptr;
+      (Renderer     : Device_Access;
        Rect         : SDL_FRect;
        Radii        : Corner_Pixels;
        R, G, B, A   : Uint8;
@@ -5219,25 +5178,25 @@ package body Adi.Widget is
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;
 
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
 
       VI : Natural := 0;
       II : Natural := 0;
 
-      FC_Solid : constant SDL_FColor :=
+      FC_Solid : constant Float_Color :=
          (r => Float (R) / 255.0,
           g => Float (G) / 255.0,
           b => Float (B) / 255.0,
           a => Float (A) / 255.0);
 
-      FC_Clear : constant SDL_FColor :=
+      FC_Clear : constant Float_Color :=
          (r => Float (R) / 255.0,
           g => Float (G) / 255.0,
           b => Float (B) / 255.0,
           a => 0.0);
 
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       procedure Add_Pair (X, Y, NX, NY : Float) is
       begin
@@ -5345,23 +5304,20 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_AA_Fringe;
 
    --  One colour per border edge, for a ring or fringe whose edges differ
-   type Edge_FColors is array (Edge) of SDL_FColor;
+   type Edge_FColors is array (Edge) of Float_Color;
 
    --  Which edges a ring draws. A corner between a drawn edge and one that
    --  is not belongs wholly to the drawn one.
    type Edge_Flags is array (Edge) of Boolean;
    All_Edges_Shown : constant Edge_Flags := [others => True];
 
-   type FPoint_Array is array (Natural range <>) of SDL_FPoint;
+   type FPoint_Array is array (Natural range <>) of Float_Point;
 
-   function To_FColor (R, G, B, A : Uint8) return SDL_FColor is
+   function To_FColor (R, G, B, A : Uint8) return Float_Color is
      (r => Float (R) / 255.0,
       g => Float (G) / 255.0,
       b => Float (B) / 255.0,
@@ -5461,7 +5417,7 @@ package body Adi.Widget is
    --  outer centre line, so a border wider than the box fills exactly the
    --  outer shape.
    procedure Render_Edge_Ring
-     (Renderer    : SDL_Renderer_Ptr;
+     (Renderer    : Device_Access;
       Outer_Rect  : SDL_FRect;
       Outer_Radii : Corner_Pixels;
       Inner_Rect  : SDL_FRect;
@@ -5481,13 +5437,13 @@ package body Adi.Widget is
       N_Outline : constant Natural := 4 * (Num_Seg + 1);
 
       Outer_Pts, Inner_Pts, Normals : FPoint_Array (0 .. N_Outline - 1);
-      Verts : SDL_Vertex_Array (0 .. 4 * N_Outline - 1);
-      Idxs  : Int_Array (0 .. 6 * N_Outline - 1);
+      Verts : Vertex_Array (0 .. 4 * N_Outline - 1);
+      Idxs  : Index_Array (0 .. 6 * N_Outline - 1);
       VI    : Natural := 0;
       II    : Natural := 0;
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Vertex (P : SDL_FPoint; C : SDL_FColor) is
+      procedure Add_Vertex (P : Float_Point; C : Float_Color) is
       begin
          Verts (VI) := (position => P, color => C, tex_coord => Zero_TC);
          VI := VI + 1;
@@ -5512,7 +5468,7 @@ package body Adi.Widget is
       for K in 0 .. N_Outline - 1 loop
          declare
             Next : constant Natural := (K + 1) mod N_Outline;
-            C    : constant SDL_FColor :=
+            C    : constant Float_Color :=
               Colors (Outline_Segment_Edge (K, Num_Seg, Shown));
             V    : constant Natural := VI;
          begin
@@ -5525,15 +5481,13 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Edge_Ring;
 
    --  The 1px AA fringe along an outline of Render_Edge_Ring, each segment
    --  in its edge's colour fading to alpha 0 outward, or inward
    procedure Render_Edge_Fringe
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : SDL_FRect;
       Radii_X  : Corner_Pixels;
       Radii_Y  : Corner_Pixels;
@@ -5546,13 +5500,13 @@ package body Adi.Widget is
       N_Outline : constant Natural := 4 * (Num_Seg + 1);
 
       Pts, Normals : FPoint_Array (0 .. N_Outline - 1);
-      Verts : SDL_Vertex_Array (0 .. 4 * N_Outline - 1);
-      Idxs  : Int_Array (0 .. 6 * N_Outline - 1);
+      Verts : Vertex_Array (0 .. 4 * N_Outline - 1);
+      Idxs  : Index_Array (0 .. 6 * N_Outline - 1);
       VI    : Natural := 0;
       II    : Natural := 0;
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Vertex (P : SDL_FPoint; C : SDL_FColor) is
+      procedure Add_Vertex (P : Float_Point; C : Float_Color) is
       begin
          Verts (VI) := (position => P, color => C, tex_coord => Zero_TC);
          VI := VI + 1;
@@ -5566,7 +5520,7 @@ package body Adi.Widget is
          II := II + 3;
       end Add_Triangle;
 
-      function Offset (K : Natural) return SDL_FPoint is
+      function Offset (K : Natural) return Float_Point is
         (x => Pts (K).x + Normals (K).x * Fringe,
          y => Pts (K).y + Normals (K).y * Fringe);
    begin
@@ -5580,9 +5534,9 @@ package body Adi.Widget is
       for K in 0 .. N_Outline - 1 loop
          declare
             Next  : constant Natural := (K + 1) mod N_Outline;
-            Solid : constant SDL_FColor :=
+            Solid : constant Float_Color :=
               Colors (Outline_Segment_Edge (K, Num_Seg, Shown));
-            Clear : constant SDL_FColor := (Solid with delta a => 0.0);
+            Clear : constant Float_Color := (Solid with delta a => 0.0);
             V     : constant Natural := VI;
          begin
             Add_Vertex (Pts (K), Solid);
@@ -5594,16 +5548,14 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Edge_Fringe;
 
    --  Render_Rounded_Border_Ring with a colour per edge: radii clamped as
    --  the single-colour ring clamps them. An even segment count puts each
    --  corner's colour change on a vertex.
    procedure Render_Rounded_Border_Ring
-      (Renderer     : SDL_Renderer_Ptr;
+      (Renderer     : Device_Access;
        Outer_Rect   : SDL_FRect;
        Inner_Rect   : SDL_FRect;
        Outer_Radii  : Corner_Pixels;
@@ -5633,7 +5585,7 @@ package body Adi.Widget is
 
    --  Render_AA_Fringe with a colour per edge, split as the ring above is
    procedure Render_AA_Fringe
-      (Renderer     : SDL_Renderer_Ptr;
+      (Renderer     : Device_Access;
        Rect         : SDL_FRect;
        Radii        : Corner_Pixels;
        Colors       : Edge_FColors;
@@ -5670,7 +5622,7 @@ package body Adi.Widget is
 
    type Resolved_Stop is record
       Pos   : Float;
-      Color : SDL_FColor;
+      Color : Float_Color;
    end record;
    type Resolved_Stop_Array is array (1 .. Max_Gradient_Stops) of Resolved_Stop;
 
@@ -5744,7 +5696,7 @@ package body Adi.Widget is
    --  Sample gradient at T in [0,1] by linearly interpolating between stops.
    function Sample_Gradient
      (Stops : Resolved_Stop_Array; Count : Natural; T : Float)
-      return SDL_FColor
+      return Float_Color
    is
       Tc : constant Float := Float'Max (0.0, Float'Min (1.0, T));
    begin
@@ -5767,8 +5719,8 @@ package body Adi.Widget is
                F    : constant Float :=
                   (if Span < 1.0e-6 then 0.0
                    else (Tc - Stops (I).Pos) / Span);
-               C0   : constant SDL_FColor := Stops (I).Color;
-               C1   : constant SDL_FColor := Stops (I + 1).Color;
+               C0   : constant Float_Color := Stops (I).Color;
+               C1   : constant Float_Color := Stops (I + 1).Color;
             begin
                return (r => C0.r + F * (C1.r - C0.r),
                        g => C0.g + F * (C1.g - C0.g),
@@ -5806,11 +5758,11 @@ package body Adi.Widget is
    --  Render a gradient-filled rectangle (no border radius).
    --  Uses clip rect to contain non-axis-aligned gradient strips.
    procedure Render_Gradient_Rect
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Rect     : SDL_FRect;
       G        : Linear_Gradient_Value;
       Opacity  : Float;
-      Blend    : SDL_BlendMode := SDL_BLENDMODE_BLEND)
+      Mode     : Blend := Over)
    is
       G_Stops : Resolved_Stop_Array;
       G_Count : Natural;
@@ -5825,13 +5777,13 @@ package body Adi.Widget is
       Cx       : constant Float := Rect.x + W / 2.0;
       Cy       : constant Float := Rect.y + H / 2.0;
 
-      Zero_TC  : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC  : constant Float_Point := (x => 0.0, y => 0.0);
 
       --  A convex polygon: the rectangle, cut down band by band
-      type Polygon is array (1 .. 8) of SDL_FPoint;
+      type Polygon is array (1 .. 8) of Float_Point;
 
       --  Distance of P along the gradient, from the rectangle's centre
-      function Along (P : SDL_FPoint) return Float is
+      function Along (P : Float_Point) return Float is
         ((P.x - Cx) * Dx + (P.y - Cy) * Dy);
 
       --  The part of In_P where Sign * (Along - Limit) >= 0
@@ -5845,8 +5797,8 @@ package body Adi.Widget is
          Out_N := 0;
          for I in 1 .. In_N loop
             declare
-               A  : constant SDL_FPoint := In_P (I);
-               B  : constant SDL_FPoint := In_P (if I = In_N then 1 else I + 1);
+               A  : constant Float_Point := In_P (I);
+               B  : constant Float_Point := In_P (if I = In_N then 1 else I + 1);
                DA : constant Float := Sign * (Along (A) - Limit);
                DB : constant Float := Sign * (Along (B) - Limit);
             begin
@@ -5872,7 +5824,7 @@ package body Adi.Widget is
 
       --  The band from T0 to T1 along the gradient, exactly as much of it
       --  as lies in the rectangle, so that no clip is needed to trim it
-      procedure Render_Band (T0, T1 : Float; C0, C1 : SDL_FColor) is
+      procedure Render_Band (T0, T1 : Float; C0, C1 : Float_Color) is
          Off0 : constant Float := (T0 - 0.5) * Grad_Len;
          Off1 : constant Float := (T1 - 0.5) * Grad_Len;
          Box  : constant Polygon :=
@@ -5894,8 +5846,8 @@ package body Adi.Widget is
          end if;
 
          declare
-            Verts : SDL_Vertex_Array (0 .. N - 1);
-            Idxs  : Int_Array (0 .. 3 * (N - 2) - 1);
+            Verts : Vertex_Array (0 .. N - 1);
+            Idxs  : Index_Array (0 .. 3 * (N - 2) - 1);
          begin
             for K in 1 .. N loop
                declare
@@ -5918,9 +5870,7 @@ package body Adi.Widget is
                Idxs (3 * K + 1) := int (K + 1);
                Idxs (3 * K + 2) := int (K + 2);
             end loop;
-            SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, Blend),
-                        "SDL_SetRenderDrawBlendMode");
-            Render_Triangles (Renderer, Verts (0 .. N - 1), Idxs);
+            Renderer.Draw_Triangles (Verts (0 .. N - 1), Idxs, Mode => Mode);
          end;
       end Render_Band;
 
@@ -5960,7 +5910,7 @@ package body Adi.Widget is
    --  between them is exact. A tessellation whose vertices do not land
    --  on the stops cannot represent them at all.
    procedure Render_Gradient_Rounded_Rect
-     (Renderer     : SDL_Renderer_Ptr;
+     (Renderer     : Device_Access;
       Rect         : SDL_FRect;
       Radii        : Corner_Pixels;
       G            : Linear_Gradient_Value;
@@ -5987,15 +5937,15 @@ package body Adi.Widget is
       --  Each half-plane clip adds at most one vertex.
       Max_Poly : constant Natural := N_Outline + 2;
 
-      type Point_Array is array (Natural range <>) of SDL_FPoint;
+      type Point_Array is array (Natural range <>) of Float_Point;
 
       Outline : Point_Array (0 .. N_Outline - 1);
       N_Pts   : Natural := 0;
 
-      Verts : SDL_Vertex_Array (0 .. Max_Poly - 1);
-      Idxs  : Int_Array (0 .. 3 * Max_Poly - 1);
+      Verts : Vertex_Array (0 .. Max_Poly - 1);
+      Idxs  : Index_Array (0 .. 3 * Max_Poly - 1);
 
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       X0 : constant Float := Rect.x;
       Y0 : constant Float := Rect.y;
@@ -6018,7 +5968,7 @@ package body Adi.Widget is
 
       --  Unclamped, unlike Gradient_T_For_Point: affine in the point, so
       --  a clipped edge carries the position the band boundary asked for.
-      function Raw_T (P : SDL_FPoint) return Float is
+      function Raw_T (P : Float_Point) return Float is
         (if Grad_Len < 1.0e-6 then 0.5
          else (Dx * (P.x - Cx) + Dy * (P.y - Cy)) / Grad_Len + 0.5);
 
@@ -6048,8 +5998,8 @@ package body Adi.Widget is
 
          for I in 0 .. Src_Count - 1 loop
             declare
-               A  : constant SDL_FPoint := Src (Src'First + I);
-               B  : constant SDL_FPoint :=
+               A  : constant Float_Point := Src (Src'First + I);
+               B  : constant Float_Point :=
                  Src (Src'First + (I + 1) mod Src_Count);
                Ta : constant Float := Raw_T (A);
                Tb : constant Float := Raw_T (B);
@@ -6107,7 +6057,7 @@ package body Adi.Widget is
             II := II + 3;
          end loop;
 
-         Render_Triangles (Renderer, Verts (0 .. N_Band - 1), Idxs (0 .. II - 1));
+         Renderer.Draw_Triangles (Verts (0 .. N_Band - 1), Idxs (0 .. II - 1));
       end Emit_Band;
 
    begin
@@ -6169,9 +6119,6 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
       --  One band before the first stop and one after the last, where
       --  Sample_Gradient holds the end colour: CSS extends the first and
       --  last stop outwards rather than fading to nothing.
@@ -6200,7 +6147,7 @@ package body Adi.Widget is
    --  inner vertex is colored by sampling the gradient at that point, so the
    --  fade matches the gradient edge rather than a single uniform color.
    procedure Render_Gradient_AA_Fringe
-     (Renderer     : SDL_Renderer_Ptr;
+     (Renderer     : Device_Access;
       Rect         : SDL_FRect;
       Radii        : Corner_Pixels;
       G            : Linear_Gradient_Value;
@@ -6223,20 +6170,20 @@ package body Adi.Widget is
       N_Outline     : constant Natural := 4 * (Num_Seg + 1);
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
       VI : Natural := 0;
       II : Natural := 0;
       G_Stops : Resolved_Stop_Array;
       G_Count : Natural;
-      Zero_TC : constant SDL_FPoint := (x => 0.0, y => 0.0);
+      Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
       procedure Add_Pair (X, Y, NX, NY : Float) is
          T        : constant Float      :=
             Gradient_T_For_Point (X, Y, Rect, G.Angle);
-         FC_Solid : constant SDL_FColor :=
+         FC_Solid : constant Float_Color :=
             Sample_Gradient (G_Stops, G_Count, T);
-         FC_Clear : constant SDL_FColor :=
+         FC_Clear : constant Float_Color :=
            (r => FC_Solid.r, g => FC_Solid.g, b => FC_Solid.b, a => 0.0);
       begin
          Verts (VI) := (position  => (x => X, y => Y),
@@ -6325,9 +6272,7 @@ package body Adi.Widget is
          end;
       end loop;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-      Render_Triangles (Renderer, Verts (0 .. VI - 1), Idxs (0 .. II - 1));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Gradient_AA_Fringe;
 
    --  Per edge, its width, 0 for one not drawn, and its colour
@@ -6417,8 +6362,8 @@ package body Adi.Widget is
    end Hidden_Depth;
 
    procedure Render_Nine_Grid_Outside
-     (Renderer           : SDL_Renderer_Ptr;
-      Texture            : SDL_Texture_Ptr;
+     (Renderer           : Device_Access;
+      Texture            : Adi.Render_Device.Texture;
       Tex_Size           : Float;
       Border_X, Border_Y : Float;
       Scale              : Float;
@@ -6426,9 +6371,9 @@ package body Adi.Widget is
       Hole               : SDL_FRect;
       Radii              : Corner_Pixels;
       Hidden             : Float;
-      Color              : SDL_FColor)
+      Color              : Float_Color)
    is
-      Software : constant Boolean := Is_Software (Renderer);
+      Software : constant Boolean := Renderer.Capability.Truncates;
       Hole_X   : constant Side_Lines :=
         Pixel_Sides (Hole.x, Hole.w, 0.0, 0.0, Software);
       Hole_Y   : constant Side_Lines :=
@@ -6456,26 +6401,22 @@ package body Adi.Widget is
 
       --  What can be seen: the clip, else the viewport
       View    : aliased Adi.SDL.SDL_Rect := (0, 0, 0, 0);
-      Clipped : constant Boolean := Boolean (SDL_RenderClipEnabled (Renderer));
-      Known   : constant Boolean :=
-        Boolean (if Clipped then SDL_GetRenderClipRect (Renderer, View'Access)
-                 else SDL_GetRenderViewport (Renderer, View'Access));
+      Clipped : constant Boolean := Renderer.Is_Clipped;
+      Known   : constant Boolean := Get_View (Renderer, View'Access);
       Left    : constant Float := (if Clipped then Float (View.x) else 0.0);
       Top     : constant Float := (if Clipped then Float (View.y) else 0.0);
       Right   : constant Float := Float'Min (Xs (3), Left + Float (View.w));
       Bottom  : constant Float := Float'Min (Ys (3), Top + Float (View.h));
 
-      Verts  : SDL_Vertex_Array (0 .. 1023);
-      Idxs   : Int_Array (0 .. Verts'Length / 4 * 6 - 1);
+      Verts  : Vertex_Array (0 .. 1023);
+      Idxs   : Index_Array (0 .. Verts'Length / 4 * 6 - 1);
       VI, II : Natural := 0;
 
       procedure Flush is
-         Unused : Adi.SDL.C_bool;
       begin
          if II > 0 then
-            Unused := SDL_RenderGeometry
-              (Renderer, Texture, Verts (0)'Access, int (VI),
-               Idxs (0)'Access, int (II));
+            Renderer.Draw_Triangles
+              (Verts (0 .. VI - 1), Idxs (0 .. II - 1), Texture);
          end if;
          VI := 0;
          II := 0;
@@ -6615,7 +6556,7 @@ package body Adi.Widget is
    --  colours meet on the corner's diagonal, row by row in a thin border,
    --  as triangles in a thick one, which could have any number of rows.
    procedure Render_Square_Edges
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Box      : SDL_FRect;
       Given    : Edge_Floats;
       Colors   : Edge_Colors)
@@ -6625,7 +6566,7 @@ package body Adi.Widget is
            (if Given (E) > 0.0 then Float'Max (1.0, Given (E)) else 0.0)];
 
       --  Rectangles of one colour, not filled yet: one SDL call for all.
-      Batch : FRect_Array (1 .. 64);
+      Batch : Rectangle_List (1 .. 64);
       Count : Natural := 0;
       Color : RGBA_8;
 
@@ -6645,7 +6586,7 @@ package body Adi.Widget is
          end if;
          Color := Colors (E);
          Count := Count + 1;
-         Batch (Count) := (X, Y, W, H);
+         Batch (Count) := To_Rectangle ((X, Y, W, H));
       end Add;
 
       function Is_Opaque return Boolean is
@@ -6679,7 +6620,7 @@ package body Adi.Widget is
            not (Is_Whole (Box.x) and then Is_Whole (Box.y)
                 and then Is_Whole (Box.w) and then Is_Whole (Box.h)
                 and then (for all W of Widths => Is_Whole (W)))
-           and then Is_Software (Renderer);
+           and then Renderer.Capability.Truncates;
          X : constant Side_Lines :=
            Pixel_Sides (Box.x, Box.w, Widths (Left), Widths (Right), Truncates);
          Y : constant Side_Lines :=
@@ -6692,7 +6633,7 @@ package body Adi.Widget is
          function Is_Thin (Height : Float) return Boolean is
            (Height <= 1.0
             or else (Height <= Float (Max_Rows)
-                     and then Is_Software (Renderer)));
+                     and then Renderer.Capability.Truncates));
 
          function Meet (A, B : Edge) return Boolean is
            (Widths (A) > 0.0 and then Widths (B) > 0.0
@@ -6784,7 +6725,7 @@ package body Adi.Widget is
    --  Paint_Layers paints the background's images within Shape, its
    --  corners rounded by Radii, above the color and beneath the border.
    procedure Render_Panel (
-      Renderer     : SDL_Renderer_Ptr;
+      Renderer     : Device_Access;
       Geom         : Rectangle;
       Style        : Resolved_Style;
       Paint_Layers : access procedure (Shape : SDL_FRect; Radii : Corner_Pixels) := null)
@@ -6856,7 +6797,7 @@ package body Adi.Widget is
       end Declared_Edge_Alpha;
 
       --  Edge E's border colour as painted, opacity folded in
-      function Edge_FColor (E : Edge) return SDL_FColor is
+      function Edge_FColor (E : Edge) return Float_Color is
          ER, EG, EB, EA : Uint8;
       begin
          Declared_Edge_Color (E, ER, EG, EB, EA);
@@ -7324,7 +7265,7 @@ package body Adi.Widget is
          then
             CSS_Color_To_SDL (Style.Background_Color, R, G, B, A);
             A := Apply_Opacity (A, Op);
-            Fill_Rects (Renderer, [Rect], (R, G, B, A));
+            Fill_Rects (Renderer, [To_Rectangle (Rect)], (R, G, B, A));
          end if;
 
          if Has_Gradient then
@@ -7637,7 +7578,8 @@ package body Adi.Widget is
                w => Float (Deco_W),
                h => Float (Deco_H));
 
-            Fill_Rects (Renderer, [Deco_Rect], (R, G, B, A));
+            Fill_Rects
+              (Get_Device (Ctx), [To_Rectangle (Deco_Rect)], (R, G, B, A));
          end if;
       end if;
 
@@ -7648,10 +7590,10 @@ package body Adi.Widget is
    --  rendered as a plain textured quad for speed.
 
    procedure Render_Rounded_Image
-      (Renderer     : SDL_Renderer_Ptr;
+      (Renderer     : Device_Access;
        Rect         : SDL_FRect;
        Radii        : Corner_Pixels;
-       Texture      : SDL_Texture_Ptr;
+       Texture      : Adi.Render_Device.Texture;
        Src_U0       : Float := 0.0;
        Src_V0       : Float := 0.0;
        Src_U1       : Float := 1.0;
@@ -7678,13 +7620,13 @@ package body Adi.Widget is
       Total_Verts   : constant Natural := N_Outline + 1;
       Total_Indices : constant Natural := N_Outline * 3;
 
-      Verts : SDL_Vertex_Array (0 .. Total_Verts - 1);
-      Idxs  : Int_Array (0 .. Total_Indices - 1);
+      Verts : Vertex_Array (0 .. Total_Verts - 1);
+      Idxs  : Index_Array (0 .. Total_Indices - 1);
 
       VI : Natural := 0;
       II : Natural := 0;
 
-      FC : constant SDL_FColor := (r => Tint_R, g => Tint_G, b => Tint_B, a => Opacity);
+      FC : constant Float_Color := (r => Tint_R, g => Tint_G, b => Tint_B, a => Opacity);
 
       X0 : constant Float := Rect.x;
       Y0 : constant Float := Rect.y;
@@ -7717,7 +7659,6 @@ package body Adi.Widget is
       Center_Idx    : Natural;
       First_Outline : Natural;
       Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      Unused : Adi.SDL.C_bool;
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -7725,8 +7666,8 @@ package body Adi.Widget is
 
       if Max_R < 1.0 then
          declare
-            Q : SDL_Vertex_Array (0 .. 3);
-            QI : Int_Array (0 .. 5) := [0, 1, 2, 0, 2, 3];
+            Q : Vertex_Array (0 .. 3);
+            QI : constant Index_Array (0 .. 5) := [0, 1, 2, 0, 2, 3];
          begin
             Q (0) := (position => (x => X0, y => Y0), color => FC,
                       tex_coord => (x => Src_U0, y => Src_V0));
@@ -7736,9 +7677,7 @@ package body Adi.Widget is
                       tex_coord => (x => Src_U1, y => Src_V1));
             Q (3) := (position => (x => X0, y => Y1), color => FC,
                       tex_coord => (x => Src_U0, y => Src_V1));
-            Unused := SDL_SetTextureBlendMode (Texture, SDL_BLENDMODE_BLEND);
-            Unused := SDL_RenderGeometry
-               (Renderer, Texture, Q (0)'Access, 4, QI (0)'Access, 6);
+            Renderer.Draw_Triangles (Q, QI, Texture);
             return;
          end;
       end if;
@@ -7797,17 +7736,7 @@ package body Adi.Widget is
          end;
       end loop;
 
-      Unused := SDL_SetTextureBlendMode (Texture, SDL_BLENDMODE_BLEND);
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-
-      Unused := SDL_RenderGeometry
-         (Renderer     => Renderer,
-          Texture      => Texture,
-          Vertices     => Verts (0)'Access,
-          Num_Vertices => int (VI),
-          Indices      => Idxs (0)'Access,
-          Num_Indices  => int (II));
+      Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1), Texture);
    end Render_Rounded_Image;
 
    procedure Render_Image_Item (
@@ -7816,21 +7745,21 @@ package body Adi.Widget is
       Source     : Image_Handle;
       Style      : Resolved_Style)
    is
-      Renderer   : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Renderer   : constant Device_Access := Get_Device (Ctx);
       Color_Tint : constant Boolean :=
         Adi.Image.Is_Tintable (Source);
-      Texture          : SDL_Texture_Ptr;
+      Texture          : Adi.Render_Device.Texture;
+      Tex_W, Tex_H     : Natural;
       Img_W, Img_H     : Pixel_Type;
       Req_W, Req_H     : Pixel_Type;
       Dst_X, Dst_Y     : Pixel_Type;
       Dst_W, Dst_H     : Pixel_Type;
       Scale_X, Scale_Y : Float;
       Dst_Rect         : aliased SDL_FRect;
-      Tex_W_F, Tex_H_F : aliased Float := 0.0;
+      Tex_W_F, Tex_H_F : Float;
       U0, V0, U1, V1  : Float;
       Radius_Px        : Corner_Pixels;
       Max_Rad          : Float;
-      Success          : Adi.SDL.C_bool;
       Prev_Clip        : aliased Adi.SDL.SDL_Rect;
       Clip_Rect        : aliased Adi.SDL.SDL_Rect;
       Clip_Was_Enabled : Boolean := False;
@@ -8008,18 +7937,18 @@ package body Adi.Widget is
          Lease : constant Adi.Texture_Cache.Texture_Ref :=
            Adi.Image.Acquire_Texture (Source, Ctx, Req_W, Req_H);
       begin
-         Texture := Lease.Texture;
-         if Texture = null then
+         Texture := To_Texture (Lease.Texture);
+         if Texture = No_Texture then
             return;
          end if;
 
-
-         Tex_W_F := Float (Img_W);
-         Tex_H_F := Float (Img_H);
-         Success := SDL_GetTextureSize (Texture, Tex_W_F'Access, Tex_H_F'Access);
-         if not Boolean (Success) or else Tex_W_F <= 0.0 or else Tex_H_F <= 0.0 then
+         Renderer.Texture_Size (Texture, Tex_W, Tex_H);
+         if Tex_W = 0 or else Tex_H = 0 then
             Tex_W_F := Float (Img_W);
             Tex_H_F := Float (Img_H);
+         else
+            Tex_W_F := Float (Tex_W);
+            Tex_H_F := Float (Tex_H);
          end if;
 
          Dst_Rect.x := Float (Dst_X);
@@ -8117,38 +8046,29 @@ package body Adi.Widget is
                    U0, V0, U1, V1, Float (Style.Opacity));
             end if;
          else
-            if Color_Tint then
-               declare
-                  CR, CG, CB, CA : Uint8;
-               begin
+            declare
+               CR, CG, CB, CA : Uint8 := 255;
+            begin
+               if Color_Tint then
                   CSS_Color_To_SDL (Style.Color, CR, CG, CB, CA);
-                  Success := SDL_SetTextureColorModFloat
-                    (Texture,
-                     Float (CR) / 255.0,
-                     Float (CG) / 255.0,
-                     Float (CB) / 255.0);
-               end;
-            end if;
-            Success := SDL_SetTextureAlphaModFloat
-              (Texture, Float (Style.Opacity));
-            if U0 /= 0.0 or else V0 /= 0.0
-               or else U1 /= 1.0 or else V1 /= 1.0
-            then
-               --  Cropped source (Cover mode without rounding)
-               declare
-                  Src_Rect : aliased SDL_FRect :=
-                     (x => U0 * Tex_W_F,
-                      y => V0 * Tex_H_F,
-                      w => (U1 - U0) * Tex_W_F,
-                      h => (V1 - V0) * Tex_H_F);
-               begin
-                  Success := SDL_RenderTexture
-                     (Renderer, Texture, Src_Rect'Access, Dst_Rect'Access);
-               end;
-            else
-               Success := SDL_RenderTexture
-                  (Renderer, Texture, null, Dst_Rect'Access);
-            end if;
+               end if;
+               Renderer.Draw_Texture
+                 (Texture,
+                  To   => To_Rectangle (Dst_Rect),
+                  --  Cropped source (Cover mode without rounding)
+                  From =>
+                    (if U0 /= 0.0 or else V0 /= 0.0
+                       or else U1 /= 1.0 or else V1 /= 1.0
+                     then To_Rectangle
+                            ((x => U0 * Tex_W_F,
+                              y => V0 * Tex_H_F,
+                              w => (U1 - U0) * Tex_W_F,
+                              h => (V1 - V0) * Tex_H_F))
+                     else Whole),
+                  Tint =>
+                    (Float (CR) / 255.0, Float (CG) / 255.0,
+                     Float (CB) / 255.0, Float (Style.Opacity)));
+            end;
          end if;
 
          if Clip_Replaced then
@@ -8167,18 +8087,18 @@ package body Adi.Widget is
    --  The tiles drawn since the last flush for them.
    Unflushed_Tiles : Natural := 0;
 
-   --  L in the background of the box at Geom, within Shape. Blend is
-   --  SDL_BLENDMODE_NONE to draw on nothing.
+   --  L in the background of the box at Geom, within Shape. Mode is
+   --  Replace to draw on nothing.
    procedure Render_Layer
      (Ctx     : in out Render_Context;
       Geom    : Rectangle;
       Shape   : SDL_FRect;
       L       : Painted_Layer;
       Opacity : Float;
-      Blend   : SDL_BlendMode := SDL_BLENDMODE_BLEND)
+      Mode    : Blend := Over)
    is
-      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
-      Software : constant Boolean := Is_Software (Renderer);
+      Renderer : constant Device_Access := Get_Device (Ctx);
+      Software : constant Boolean := Renderer.Capability.Truncates;
 
       --  One axis: where the first tile starts and its size, and the
       --  part of Shape the tiles cover between Seen and Seen_End.
@@ -8217,11 +8137,10 @@ package body Adi.Widget is
       Prev, Clip     : aliased Adi.SDL.SDL_Rect;
       Enabled, Saved : Boolean;
       Tile, Area     : SDL_FRect;
-      Unused         : Adi.SDL.C_bool;
    begin
       Save_Clip (Renderer, Prev'Access, Enabled, Saved, Image_Item);
       if not Saved then
-         if not Boolean (SDL_GetRenderViewport (Renderer, Prev'Access)) then
+         if not Get_View (Renderer, Prev'Access) then
             return;
          end if;
          Prev.x := 0;
@@ -8242,7 +8161,10 @@ package body Adi.Widget is
       declare
          Lease : constant Adi.Texture_Cache.Texture_Ref :=
            Adi.Image.Acquire_Texture (L.Image, Ctx, Pixel_Type (Tile.w), Pixel_Type (Tile.h));
-         Tex   : aliased SDL_FPoint := (0.0, 0.0);
+         Source : constant Texture := To_Texture (Lease.Texture);
+         Fade   : constant Float_Color := (1.0, 1.0, 1.0, Opacity);
+         Tex    : Float_Point := (0.0, 0.0);
+         Tex_W, Tex_H : Natural;
 
          --  The tiles Area shows along one axis, first and last.
          function First (Tile_At, Size, Area_At : Float) return Integer is
@@ -8303,8 +8225,8 @@ package body Adi.Widget is
             end Cut;
 
             X, Y, U, V : Lines;
-            Verts : SDL_Vertex_Array (0 .. 15);
-            Idxs  : Int_Array (0 .. 53);
+            Verts : Vertex_Array (0 .. 15);
+            Idxs  : Index_Array (0 .. 53);
          begin
             Cut (T.x, T.w, Area.x, Area.w, Tex.x, X, U);
             Cut (T.y, T.h, Area.y, Area.h, Tex.y, Y, V);
@@ -8320,22 +8242,22 @@ package body Adi.Widget is
                   Idxs (6 * Q .. 6 * Q + 5) := [I, I + 1, I + 5, I, I + 5, I + 4];
                end;
             end loop;
-            Unused := SDL_RenderGeometry
-              (Renderer, Lease.Texture, Verts (0)'Access, 16, Idxs (0)'Access, 54);
+            Renderer.Draw_Triangles (Verts, Idxs, Source, Mode);
          end Draw_Within;
 
          procedure Draw (T : SDL_FRect) is
-            Src, Dst : aliased SDL_FRect;
+            Src, Dst : SDL_FRect;
          begin
             if L.Gradient.Stop_Count > 0 then
-               Render_Gradient_Rect (Renderer, T, L.Gradient, Opacity, Blend);
+               Render_Gradient_Rect (Renderer, T, L.Gradient, Opacity, Mode);
             elsif Is_Within (T) then
-               Dst := T;
-               Unused := SDL_RenderTexture (Renderer, Lease.Texture, null, Dst'Access);
+               Renderer.Draw_Texture
+                 (Source, To_Rectangle (T), Tint => Fade, Mode => Mode);
             elsif Software then
                Fit (T.x, T.w, Area.x, Area.w, Tex.x, Src.x, Src.w, Dst.x, Dst.w);
                Fit (T.y, T.h, Area.y, Area.h, Tex.y, Src.y, Src.h, Dst.y, Dst.h);
-               Unused := SDL_RenderTexture (Renderer, Lease.Texture, Src'Access, Dst'Access);
+               Renderer.Draw_Texture
+                 (Source, To_Rectangle (Dst), To_Rectangle (Src), Fade, Mode);
             elsif T.w = Tex.x and then T.h = Tex.y then
                --  Pixel by pixel: no filter reaches past the part shown.
                Dst.x := Float'Max (T.x, Area.x);
@@ -8343,22 +8265,22 @@ package body Adi.Widget is
                Dst.w := Float'Min (T.x + T.w, Area.x + Area.w) - Dst.x;
                Dst.h := Float'Min (T.y + T.h, Area.y + Area.h) - Dst.y;
                Src := (Dst.x - T.x, Dst.y - T.y, Dst.w, Dst.h);
-               Unused := SDL_RenderTexture (Renderer, Lease.Texture, Src'Access, Dst'Access);
+               Renderer.Draw_Texture
+                 (Source, To_Rectangle (Dst), To_Rectangle (Src), Fade, Mode);
             else
                Draw_Within (T);
             end if;
          end Draw;
       begin
          if L.Gradient.Stop_Count = 0 then
-            if Lease.Texture = null
-              or else not Boolean (SDL_GetTextureSize (Lease.Texture, Tex.x'Access, Tex.y'Access))
-              or else Tex.x <= 0.0 or else Tex.y <= 0.0
-            then
+            if Source = No_Texture then
                return;
             end if;
-            Unused := SDL_SetTextureBlendMode (Lease.Texture, Blend);
-            Unused := SDL_SetTextureColorModFloat (Lease.Texture, 1.0, 1.0, 1.0);
-            Unused := SDL_SetTextureAlphaModFloat (Lease.Texture, Opacity);
+            Renderer.Texture_Size (Source, Tex_W, Tex_H);
+            if Tex_W = 0 or else Tex_H = 0 then
+               return;
+            end if;
+            Tex := (Float (Tex_W), Float (Tex_H));
          end if;
          if Clips then
             Clip := (int (Device_Round (Area.x)), int (Device_Round (Area.y)), 0, 0);
@@ -8372,7 +8294,7 @@ package body Adi.Widget is
                Unflushed_Tiles := Unflushed_Tiles + 1;
                if Unflushed_Tiles >= Tiles_Per_Flush then
                   Unflushed_Tiles := 0;
-                  Unused := SDL_FlushRenderer (Renderer);
+                  Renderer.Flush;
                end if;
             end loop;
          end loop;
@@ -8391,7 +8313,6 @@ package body Adi.Widget is
         (if Surf = null then null else SDL_CreateSoftwareRenderer (Surf));
       Ctx      : Render_Context;
       Owner    : Image_Owner;
-      Unused   : Adi.SDL.C_bool;
 
       --  Pixels a corner of radius R cuts are kept by how much of each
       --  is inside.
@@ -8431,8 +8352,8 @@ package body Adi.Widget is
          Create (Ctx, Renderer);
          Render_Layer
            (Ctx, (0.0, 0.0, Pixel_Type (Width), Pixel_Type (Height)),
-            (0.0, 0.0, Float (Width), Float (Height)), L, 1.0, SDL_BLENDMODE_NONE);
-         Unused := SDL_FlushRenderer (Renderer);
+            (0.0, 0.0, Float (Width), Float (Height)), L, 1.0, Replace);
+         Get_Device (Ctx).Flush;
          Destroy (Ctx);
          SDL_DestroyRenderer (Renderer);
          Round (Radii.Top_Left, Right => False, Bottom => False);
@@ -8452,31 +8373,21 @@ package body Adi.Widget is
    ---------------------------------------------------------------------------
 
    procedure Draw_Debug_Rect
-     (Renderer : SDL_Renderer_Ptr;
+     (Renderer : Device_Access;
       Geom     : Rectangle;
       R, G, B, A : Uint8;
       Filled   : Boolean := False)
    is
-      Rect : aliased SDL_FRect :=
-        (x => Float (Geom.X),
-         y => Float (Geom.Y),
-         w => Float (Geom.Width),
-         h => Float (Geom.Height));
+      Color : constant Float_Color := To_Color ((R, G, B, A));
    begin
       if Renderer = null or else not Has_Visible_Area (Geom) then
          return;
       end if;
 
-      SDL_Assert (SDL_SetRenderDrawBlendMode (Renderer, SDL_BLENDMODE_BLEND),
-                  "SDL_SetRenderDrawBlendMode");
-      SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
-                  "SDL_SetRenderDrawColor");
       if Filled then
-         SDL_Assert (SDL_RenderFillRect (Renderer, Rect'Access),
-                     "SDL_RenderFillRect");
+         Renderer.Fill_Rectangles ([Geom], Color);
       else
-         SDL_Assert (SDL_RenderRect (Renderer, Rect'Access),
-                     "SDL_RenderRect");
+         Renderer.Outline_Rectangle (Geom, Color);
       end if;
    end Draw_Debug_Rect;
 
@@ -8540,7 +8451,7 @@ package body Adi.Widget is
                          or else It.Text_Offset_Y /= 0.0)));
 
    procedure Render_Items (W : in out Widget'Class; Ctx : in out Render_Context) is
-      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Renderer : constant Device_Access := Get_Device (Ctx);
       Main_Style : Resolved_Style renames
         Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;
 
@@ -8839,7 +8750,7 @@ package body Adi.Widget is
      (W   : in out Widget'Class;
       Ctx : in out Render_Context)
    is
-      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Renderer : constant Device_Access := Get_Device (Ctx);
 
       --  A scrollable widget inside another scrolled container moves
       --  with it; its scrollbar has to move too.
@@ -8878,7 +8789,7 @@ package body Adi.Widget is
       Ctx              : in out Render_Context;
       Parent_Visibility : Visibility_Value)
    is
-      Renderer : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+      Renderer : constant Device_Access := Get_Device (Ctx);
       Widget_Visibility : constant Visibility_Value :=
         Resolve_Effective_Visibility (W, Parent_Visibility);
       Widget_Is_Visible : constant Boolean :=
@@ -8891,7 +8802,8 @@ package body Adi.Widget is
       Skip_Children : Boolean := False;
       Unused    : Adi.SDL.C_bool;
    begin
-      if not Widget_Participates (W) then
+      --  A context never made, or destroyed, has nothing to draw on.
+      if Renderer = null or else not Widget_Participates (W) then
          return;
       end if;
 
@@ -8901,7 +8813,7 @@ package body Adi.Widget is
          Render_Content (W, Ctx, In_Render_Space (Get_Geometry (W), Ctx));
       end if;
 
-      if Widget_Is_Visible and then Debug_Layout_Overlay_Enabled and then Renderer /= null then
+      if Widget_Is_Visible and then Debug_Layout_Overlay_Enabled then
          declare
             Main_Style : Resolved_Style renames
               Ref (Get_Resolved_Part_Handle (W, Main_Part)).all;

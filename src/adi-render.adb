@@ -9,6 +9,7 @@ with Ada.Unchecked_Deallocation;
 with Interfaces.C.Strings;
 with System.Storage_Elements;
 with Adi.C_Text;
+with Adi.Render_Device.SDL;
 with Adi.SDL.Render; use Adi.SDL.Render;
 with Adi.SDL.TTF; use Adi.SDL.TTF;
 with Adi.SDL.TTF.TextEngine; use Adi.SDL.TTF.TextEngine;
@@ -28,6 +29,7 @@ package body Adi.Render is
 
    type Render_Data is limited record
       Renderer    : SDL_Renderer_Ptr;
+      Device      : aliased Adi.Render_Device.SDL.Renderer_Device;
       Text_Engine : TTF_TextEngine_Access := null;
       Textures    : Adi.Texture_Cache.Cache;
       Serial      : Context_Serial := 0;
@@ -70,8 +72,10 @@ package body Adi.Render is
       Recovery : Boolean := False)
    is
    begin
-      Ctx.Data := new Render_Data;
-      Ctx.Data.Renderer := Renderer;
+      Ctx.Data := new Render_Data'
+        (Renderer => Renderer,
+         Device   => Adi.Render_Device.SDL.Create (Renderer),
+         others   => <>);
       if Recovery then
          Recovered := Recovered + 1;
          Ctx.Data.Recovery := Recovered;
@@ -213,6 +217,10 @@ package body Adi.Render is
    function Get_Renderer
      (Ctx : Render_Context) return SDL_Renderer_Ptr
    is (if Ctx.Data = null then null else Ctx.Data.Renderer);
+
+   function Get_Device
+     (Ctx : Render_Context) return Adi.Render_Device.Device_Access
+   is (if Ctx.Data = null then null else Ctx.Data.Device'Unchecked_Access);
 
    ---------------------
    -- Get_Text_Engine --

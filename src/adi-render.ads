@@ -8,6 +8,7 @@ with Adi.SDL.Render;
 with Adi.SDL.TTF;
 with Adi.SDL.TTF.TextEngine;
 with Adi.Clock;
+with Adi.Render_Device;
 with Adi.Texture_Cache;
 
 package Adi.Render is
@@ -31,6 +32,10 @@ package Adi.Render is
 
    function Get_Renderer
      (Ctx : Render_Context) return Adi.SDL.Render.SDL_Renderer_Ptr;
+
+   --  What draws Ctx's pixels; null once Ctx is destroyed.
+   function Get_Device
+     (Ctx : Render_Context) return Adi.Render_Device.Device_Access;
 
    ---------------------------------------------------------------------------
    --  Texture cache

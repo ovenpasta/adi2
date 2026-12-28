@@ -1705,7 +1705,11 @@ package body Adi.Window is
              procedure Call (CB : Post_Render_Proc) is
              begin CB (Win_H, Ren); end Call;
              procedure Emit is new Post_Render_Signals.For_Each (Call);
+             Unused : Adi.SDL.C_bool;
           begin
+             --  What a callback draws blends, whatever was drawn last.
+             Unused := Adi.SDL.Render.SDL_SetRenderDrawBlendMode
+               (Ren, Adi.SDL.Render.SDL_BLENDMODE_BLEND);
              Emit (W.Post_Render);
           end;
 

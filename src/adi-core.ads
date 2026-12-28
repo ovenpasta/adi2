@@ -23,12 +23,14 @@ package Adi.Core is
       Height : Pixel_Type := 0.0;
    end record;
 
+   --  Laid out as C would: its components in this order.
    type Rectangle is record
       X      : Pixel_Type := 0.0;
       Y      : Pixel_Type := 0.0;
       Width  : Pixel_Type := 0.0;
       Height : Pixel_Type := 0.0;
-   end record;
+   end record
+     with Convention => C;
 
    type Normalized is new Float range 0.0 .. 1.0;
 

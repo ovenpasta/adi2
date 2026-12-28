@@ -13,6 +13,7 @@ project Adi_Proof is
       "adi-bidi-algorithm.ads", "adi-bidi-algorithm.adb", "adi-bidi_data.ads",
       "adi-heap_arrays.ads", "adi-i18n.ads", "adi-i18n-plural.ads",
       "adi-i18n-plural.adb", "adi-grid_lines.ads", "adi-grid_lines.adb",
+      "adi-grid_areas.ads", "adi-grid_areas.adb",
       --  What the specification of Adi.CSS_Styles names.
       "adi-css_styles.ads", "adi-clock.ads", "adi-core.ads",
       "adi-handle_store.ads", "adi-image.ads", "adi-owned_handle_store.ads",

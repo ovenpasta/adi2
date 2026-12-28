@@ -4,7 +4,6 @@
 pragma Ada_2022;
 
 private with Ada.Strings.Unbounded;
-private with Ada.Containers.Vectors;
 
 --  grid-template-areas: the value a sheet writes, the normal form a style
 --  keeps, and the map a grid lays its items out by.
@@ -15,7 +14,7 @@ private with Ada.Containers.Vectors;
 --  many cells, there are at most Max_Columns of them and Max_Rows rows,
 --  no name is longer than Adi.Grid_Lines.Max_Name_Length, and each
 --  name's cells make one filled rectangle.
-package Adi.Grid_Areas is
+package Adi.Grid_Areas with SPARK_Mode, Always_Terminates is
 
    Max_Columns : constant := 16;
    Max_Rows    : constant := 32;
@@ -46,24 +45,20 @@ package Adi.Grid_Areas is
       Name        : String;
       Row, Column : out Positive;
       Row_Span    : out Positive;
-      Column_Span : out Positive) return Boolean;
+      Column_Span : out Positive) return Boolean
+   with Side_Effects;
 
 private
 
    use Ada.Strings.Unbounded;
 
-   type Area is record
-      Name                : Unbounded_String;
-      Row, Column         : Positive := 1;
-      Last_Row, Last_Col  : Positive := 1;
-   end record;
-
-   package Area_Vectors is new Ada.Containers.Vectors (Positive, Area);
-
+   --  The template as read, its rows parted by '/', and what it counts.
    type Area_Map is record
-      Row_Count, Column_Count : Natural := 0;
-      Areas                   : Area_Vectors.Vector;
-   end record;
+      Text         : Unbounded_String;
+      Row_Count    : Natural range 0 .. Max_Rows := 0;
+      Column_Count : Natural range 0 .. Max_Columns := 0;
+   end record
+     with Predicate => Length (Text) < Natural'Last - 1;
 
    No_Areas : constant Area_Map := (others => <>);
 

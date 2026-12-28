@@ -102,6 +102,7 @@ LIBRARY_UNITS = [
     "adi-layout_util.adb",
     "adi-grid_placement.adb",
     "adi-grid_lines.adb",
+    "adi-grid_areas.adb",
     "adi-bidi-algorithm.adb",
 ]
 

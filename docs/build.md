@@ -71,23 +71,9 @@ configure to refresh it from the source tree.
 SVG is rendered in Ada (`src/svg`, `src/vg`): no library of its own.
 
 Its units are SPARK, but for `Adi.SVG` and the body of
-`Adi.SVG_DOM.Colors`, as are `Adi.UTF8`, `Adi.Line_Breaks`,
-`Adi.I18N.Plural`, `Adi.Grid_Lines`, `Adi.Bidi` and `Adi.Bidi.Algorithm`,
-but for the two bodies that hold its arrays on the heap. With GNATprove
-(`alr get gnatprove`) on the path:
-
-```bash
-gnatprove -P proof/adi_proof.gpr -j0 -u adi-vg.adb adi-vg-scan.adb \
-    adi-vg-paths.adb adi-vg-raster.adb adi-vg-strokes.adb \
-    adi-vg-software.adb adi-svg_dom.adb adi-svg_dom-proof_drawing.ads \
-    adi-utf8.adb adi-line_breaks.adb adi-bidi.adb adi-bidi-algorithm.adb \
-    adi-i18n-plural.adb adi-grid_lines.adb
-```
-
-proves no run-time error, leak or endless loop: any message but a warning
-is a fault. The renderer is proven for a canvas of nothing but its
-profiles, so for any whose operations have no precondition, use no
-global state and always return.
+`Adi.SVG_DOM.Colors` (see [Proofs](#proofs)). The renderer is proven for
+a canvas of nothing but its profiles, so for any whose operations have
+no precondition, use no global state and always return.
 
 ### Valid TEST_KIND values
 The `Test_Kind` enumeration in `tests/tests.gpr` is the single source of
@@ -237,6 +223,24 @@ alr exec -- tools/stack_usage.py --update   # accept this build's frames
 ```
 
 Frame sizes are those of the development profile.
+
+## Proofs
+
+These units are SPARK: those of SVG rendering, `Adi.UTF8`,
+`Adi.Line_Breaks`, `Adi.I18N.Plural`, `Adi.Grid_Lines`, `Adi.Grid_Areas`,
+`Adi.Bidi` and `Adi.Bidi.Algorithm`, but for the two bodies that hold its
+arrays on the heap. With GNATprove (`alr get gnatprove`) on the path:
+
+```bash
+gnatprove -P proof/adi_proof.gpr -j0 -u adi-vg.adb adi-vg-scan.adb \
+    adi-vg-paths.adb adi-vg-raster.adb adi-vg-strokes.adb \
+    adi-vg-software.adb adi-svg_dom.adb adi-svg_dom-proof_drawing.ads \
+    adi-utf8.adb adi-line_breaks.adb adi-bidi.adb adi-bidi-algorithm.adb \
+    adi-i18n-plural.adb adi-grid_lines.adb adi-grid_areas.adb
+```
+
+proves no run-time error, leak or endless loop: any message but a warning
+is a fault.
 
 ## Using Adi from another project
 

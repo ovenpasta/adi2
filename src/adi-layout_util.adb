@@ -2257,12 +2257,22 @@ package body Adi.Layout_Util is
    Max_Named : constant := Adi.Grid_Lines.Max_Template_Names + 1;
    type Named_Array is array (1 .. Max_Named) of Integer;
 
+   --  The area last looked for and where it is: the four lines of an
+   --  item placed by an area's name ask for the same one.
+   type Area_Memo is record
+      Name         : String (1 .. Adi.Grid_Lines.Max_Name_Length) := [others => ' '];
+      Length       : Natural := 0;
+      Found        : Boolean := False;
+      R, C, RS, CS : Positive := 1;
+   end record;
+
    procedure Lines_Named
      (Names : Adi.Grid_Lines.Line_Names;
       Areas : Adi.Grid_Areas.Area_Map;
       Rows  : Boolean;
       Name  : String;
       Suffix : String;
+      Memo  : in out Area_Memo;
       List  : out Named_Array;
       Count : out Natural)
    is
@@ -2271,14 +2281,30 @@ package body Adi.Layout_Util is
       Explicit_Lines : Adi.Grid_Lines.Line_Array;
       Explicit : Natural;
 
+      --  Adi.Grid_Areas.Find for Area, asked once.
+      function Find_Area (Area : String) return Boolean is
+      begin
+         if Area'Length not in 1 .. Memo.Name'Length then
+            return Adi.Grid_Areas.Find (Areas, Area, R, C, RS, CS);
+         elsif Memo.Length /= Area'Length or else Memo.Name (1 .. Memo.Length) /= Area then
+            Memo.Length := Area'Length;
+            Memo.Name (1 .. Memo.Length) := Area;
+            Memo.Found := Adi.Grid_Areas.Find (Areas, Area, Memo.R, Memo.C, Memo.RS, Memo.CS);
+         end if;
+         R := Memo.R;
+         C := Memo.C;
+         RS := Memo.RS;
+         CS := Memo.CS;
+         return Memo.Found;
+      end Find_Area;
+
       --  Whether Name & Suffix is Area & End_Name, Area an area's name.
       function Area_Of (End_Name : String) return Boolean is
         (if Suffix /= ""
-         then Suffix = End_Name and then Adi.Grid_Areas.Find (Areas, Name, R, C, RS, CS)
+         then Suffix = End_Name and then Find_Area (Name)
          else Name'Length > End_Name'Length
               and then Name (Name'Last - End_Name'Length + 1 .. Name'Last) = End_Name
-              and then Adi.Grid_Areas.Find
-                (Areas, Name (Name'First .. Name'Last - End_Name'Length), R, C, RS, CS));
+              and then Find_Area (Name (Name'First .. Name'Last - End_Name'Length)));
    begin
       List := [others => 0];
       Adi.Grid_Lines.Find (Names, Name, Suffix, Explicit_Lines, Explicit);
@@ -2317,6 +2343,7 @@ package body Adi.Layout_Util is
       Areas    : Adi.Grid_Areas.Area_Map;
       Rows     : Boolean;
       Last     : Positive;
+      Memo     : in out Area_Memo;
       Line     : out Integer;
       Span     : out Positive)
    is
@@ -2346,13 +2373,13 @@ package body Adi.Layout_Util is
             if N = 0 then
                Lines_Named (Names, Areas, Rows, Name,
                             (if Is_Start then "-start" else "-end"),
-                            List, Count);
+                            Memo, List, Count);
                if Count > 0 then
                   return List (1);
                end if;
                N := 1;
             end if;
-            Lines_Named (Names, Areas, Rows, Name, "", List, Count);
+            Lines_Named (Names, Areas, Rows, Name, "", Memo, List, Count);
             if N > 0 then
                return (if Count >= N then List (N) else Last + (N - Count));
             else
@@ -2372,7 +2399,7 @@ package body Adi.Layout_Util is
          if L.Name = No_CSS_Text then
             return (if Forward then From + K else From - K);
          end if;
-         Lines_Named (Names, Areas, Rows, Text_Of (L.Name), "", List, Count);
+         Lines_Named (Names, Areas, Rows, Text_Of (L.Name), "", Memo, List, Count);
          if Forward then
             declare
                Seen : Natural := 0;
@@ -2483,16 +2510,17 @@ package body Adi.Layout_Util is
         Natural'Min (Context.Columns, Max_Grid_Span) + 1;
       Last_Row : constant Positive :=
         Natural'Min (Context.Explicit_Rows, Max_Grid_Span) + 1;
+      Memo : Area_Memo;
    begin
       Resolve_Axis
         (Line_Or (Lines, Column_Start_Line, Natural (Item.Grid_Column), False),
          Line_Or (Lines, Column_End_Line, Natural (Item.Grid_Column_Span), True),
-         Context.Column_Names, Context.Areas, False, Last_Column,
+         Context.Column_Names, Context.Areas, False, Last_Column, Memo,
          Column, Column_Span);
       Resolve_Axis
         (Line_Or (Lines, Row_Start_Line, Natural (Item.Grid_Row), False),
          Line_Or (Lines, Row_End_Line, Natural (Item.Grid_Row_Span), True),
-         Context.Row_Names, Context.Areas, True, Last_Row,
+         Context.Row_Names, Context.Areas, True, Last_Row, Memo,
          Row, Row_Span);
    end Place_Lines;
 

@@ -306,9 +306,9 @@ package body Adi.Bidi.Algorithm is
             Chars       : Natural_Array renames Chars_H.Data.all;
             --  Bracket pairs of one sequence, in the order of their
             --  opening brackets; shared by the sequences.
-            Open_H      : Natural_Arrays.Holder (1, K_Len / 2 + 1);
+            Open_H      : Natural_Arrays.Holder (1, K_Len);
             Pair_Open   : Natural_Array renames Open_H.Data.all;
-            Close_H     : Natural_Arrays.Holder (1, K_Len / 2 + 1);
+            Close_H     : Natural_Arrays.Holder (1, K_Len);
             Pair_Close  : Natural_Array renames Close_H.Data.all;
             --  The explicit levels, which sos and eos read while the
             --  implicit ones are written over Levels.

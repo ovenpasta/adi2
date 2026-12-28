@@ -588,6 +588,21 @@ procedure Bidi_Test is
          --  Resolve counts no work: a hang guard.
          Assert (Took < Hang_Guard, "nested controls and brackets resolve within the hang guard");
       end loop;
+
+      --  A closing bracket drops the sixty-one openers above its own:
+      --  more opening brackets than half the text.
+      declare
+         W      : Wide_Wide_String (1 .. 126) := [others => '('];
+         Levels : Level_Array (W'Range);
+         Para   : Level;
+      begin
+         W (1) := '[';
+         W (63) := ']';
+         W (64) := '[';
+         W (126) := ']';
+         Resolve (Codes_Of (W), Given_LTR, Levels, Para);
+         Assert (Levels (W'Last) = 0, "openers past half the text are held");
+      end;
    end Test_Hostile;
 
 begin

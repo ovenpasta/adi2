@@ -252,6 +252,33 @@ begin
            "explicit en plural fallback n=5 => msgid_plural");
 
    ---------------------------------------------------------------------------
+   --  A formula that is none reads as the default, n != 1
+   ---------------------------------------------------------------------------
+
+   Clear;
+   Register_Plural ("xx", "file",
+     [0 => To_Unbounded_String ("f0"),
+      1 => To_Unbounded_String ("f1"),
+      2 => To_Unbounded_String ("f2")]);
+   Register_Plural_Formula ("xx", 3, "2");
+   Test_Support.Assert (Translate_Plural_Language ("xx", "file", "files", 1) = "f2",
+           "a formula picks its form");
+   declare
+      Bad : constant Plural_Forms :=
+        [To_Unbounded_String ("n >"),
+         To_Unbounded_String ("n * 65536 * 65536"),
+         To_Unbounded_String (String'[1 .. 33 => '('] & "2" & String'[1 .. 33 => ')'])];
+   begin
+      for Formula of Bad loop
+         Register_Plural_Formula ("xx", 3, To_String (Formula));
+         Test_Support.Assert
+           (Translate_Plural_Language ("xx", "file", "files", 1) = "f0"
+              and then Translate_Plural_Language ("xx", "file", "files", 5) = "f1",
+            "malformed, overflowing or too deep, a formula reads as n != 1");
+      end loop;
+   end;
+
+   ---------------------------------------------------------------------------
    --  Explicit-language contextual plural fallback returns plain msgid
    ---------------------------------------------------------------------------
 

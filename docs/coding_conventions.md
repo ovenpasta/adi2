@@ -33,6 +33,11 @@ Which build checks what:
   `raise`. A body stays memory-safe when its contract is unchecked.
 - Contracts state what callers owe. Input from a page, a file or the
   user is validated and handled, never asserted.
+- A function with an `out` or `in out` parameter in a SPARK unit is
+  declared `with Side_Effects` and called only as `X := F (…);` on a
+  line of its own: test or return `X` afterwards. Where the call sat
+  in an `elsif` or after `and then` / `or else`, nest an `if`, so that
+  it still runs only when it did before.
 - An assertion states what the code guarantees, not what is usual:
   overflow, empty and negative-room cases are legal layouts.
 - `SDL_Assert` logs a failed SDL call in development and never raises.

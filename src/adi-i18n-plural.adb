@@ -3,7 +3,7 @@
 
 pragma Ada_2022;
 
-package body Adi.I18N.Plural is
+package body Adi.I18N.Plural with SPARK_Mode is
 
    --  Recursive descent parser for gettext plural expressions.
    --  Grammar (precedence low to high):
@@ -16,252 +16,421 @@ package body Adi.I18N.Plural is
    --    mul_expr  := unary    (('*'|'%') unary)*
    --    unary     := '!' unary | primary
    --    primary   := 'n' | integer | '(' ternary ')'
+   --
+   --  Each rule reads Source from Pos and leaves Pos after what it read.
+   --  Ok turns False at what is no formula, and the value read is then
+   --  of no account. Depth counts the parentheses, '!' and ternaries the
+   --  rule is inside.
 
-   type Parser_State is record
-      Source : access constant String;
-      Pos    : Positive;
-   end record;
+   --  Pos is at a character of Source or just past its end.
+   function Within (Source : String; Pos : Positive) return Boolean is
+     (Source'First >= 1 and then Source'Last < Positive'Last
+      and then Pos in Source'First .. Source'Last + 1);
 
-   procedure Skip_Spaces (S : in out Parser_State) is
+   procedure Skip_Spaces (Source : String; Pos : in out Positive)
+   with Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old
+   is
    begin
-      while S.Pos <= S.Source'Last
-        and then S.Source (S.Pos) = ' '
-      loop
-         S.Pos := S.Pos + 1;
+      while Pos <= Source'Last and then Source (Pos) = ' ' loop
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Pos := Pos + 1;
       end loop;
    end Skip_Spaces;
 
-   function At_End (S : Parser_State) return Boolean is
-     (S.Pos > S.Source'Last);
+   function At_End (Source : String; Pos : Positive) return Boolean is
+     (Pos > Source'Last);
 
-   function Peek (S : Parser_State) return Character is
-     (if At_End (S) then ASCII.NUL else S.Source (S.Pos));
+   function Peek (Source : String; Pos : Positive) return Character is
+     (if At_End (Source, Pos) then ASCII.NUL else Source (Pos))
+   with Pre => Within (Source, Pos);
 
-   function Match (S : in out Parser_State; C : Character) return Boolean is
+   function Match (Source : String; Pos : in out Positive; C : Character) return Boolean
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos)
+                and then (if Match'Result then Pos > Pos'Old else Pos >= Pos'Old)
+   is
    begin
-      Skip_Spaces (S);
-      if not At_End (S) and then S.Source (S.Pos) = C then
-         S.Pos := S.Pos + 1;
+      Skip_Spaces (Source, Pos);
+      if not At_End (Source, Pos) and then Source (Pos) = C then
+         Pos := Pos + 1;
          return True;
       end if;
       return False;
    end Match;
 
    function Match2
-     (S : in out Parser_State; C1, C2 : Character) return Boolean is
+     (Source : String; Pos : in out Positive; C1, C2 : Character) return Boolean
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos)
+                and then (if Match2'Result then Pos > Pos'Old else Pos >= Pos'Old)
+   is
    begin
-      Skip_Spaces (S);
-      if S.Pos + 1 <= S.Source'Last
-        and then S.Source (S.Pos) = C1
-        and then S.Source (S.Pos + 1) = C2
+      Skip_Spaces (Source, Pos);
+      if Pos < Source'Last
+        and then Source (Pos) = C1
+        and then Source (Pos + 1) = C2
       then
-         S.Pos := S.Pos + 2;
+         Pos := Pos + 2;
          return True;
       end if;
       return False;
    end Match2;
 
-   function Parse_Ternary (S : in out Parser_State; N : Natural) return Natural;
+   --  The rules call each other: each call is of a rule further down
+   --  the grammar, or is one deeper.
+   subtype Nesting is Natural range 0 .. Max_Nesting;
+   type Rule is (Primary, Unary, Mul, Add, Rel, Eq, Logical_And, Logical_Or, Ternary);
+
+   function Parse_Ternary
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Ternary));
 
    function Parse_Primary
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Primary))
    is
       Result : Natural := 0;
    begin
-      Skip_Spaces (S);
-      if not At_End (S) and then S.Source (S.Pos) = 'n' then
-         S.Pos := S.Pos + 1;
+      Skip_Spaces (Source, Pos);
+      if not At_End (Source, Pos) and then Source (Pos) = 'n' then
+         Pos := Pos + 1;
          return N;
-      elsif not At_End (S) and then S.Source (S.Pos) = '(' then
-         S.Pos := S.Pos + 1;
-         Result := Parse_Ternary (S, N);
-         Skip_Spaces (S);
-         if not At_End (S) and then S.Source (S.Pos) = ')' then
-            S.Pos := S.Pos + 1;
+      elsif not At_End (Source, Pos) and then Source (Pos) = '(' then
+         Pos := Pos + 1;
+         if Depth = Max_Nesting then
+            Ok := False;
+            return 0;
+         end if;
+         Result := Parse_Ternary (Source, Pos, N, Depth + 1, Ok);
+         Skip_Spaces (Source, Pos);
+         if not At_End (Source, Pos) and then Source (Pos) = ')' then
+            Pos := Pos + 1;
          end if;
          return Result;
-      elsif not At_End (S)
-        and then S.Source (S.Pos) in '0' .. '9'
+      elsif not At_End (Source, Pos)
+        and then Source (Pos) in '0' .. '9'
       then
-         while not At_End (S)
-           and then S.Source (S.Pos) in '0' .. '9'
+         while not At_End (Source, Pos)
+           and then Source (Pos) in '0' .. '9'
          loop
-            Result := Result * 10
-              + Character'Pos (S.Source (S.Pos)) - Character'Pos ('0');
-            S.Pos := S.Pos + 1;
+            pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+            pragma Loop_Variant (Increases => Pos);
+            if Result > (Natural'Last - Character'Pos (Source (Pos))) / 10 then
+               Ok := False;
+            else
+               Result := Result * 10
+                 + Character'Pos (Source (Pos)) - Character'Pos ('0');
+            end if;
+            Pos := Pos + 1;
          end loop;
          return Result;
       else
-         raise Constraint_Error
-           with "Plural formula parse error at position" & S.Pos'Image;
+         Ok := False;
+         return 0;
       end if;
    end Parse_Primary;
 
    function Parse_Unary
-     (S : in out Parser_State; N : Natural) return Natural is
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Unary))
+   is
+      Found : Boolean;
+      Value : Natural;
    begin
-      if Match (S, '!') then
-         return (if Parse_Unary (S, N) = 0 then 1 else 0);
+      Found := Match (Source, Pos, '!');
+      if Found then
+         if Depth = Max_Nesting then
+            Ok := False;
+            return 0;
+         end if;
+         Value := Parse_Unary (Source, Pos, N, Depth + 1, Ok);
+         return (if Value = 0 then 1 else 0);
       end if;
-      return Parse_Primary (S, N);
+      Value := Parse_Primary (Source, Pos, N, Depth, Ok);
+      return Value;
    end Parse_Unary;
 
    function Parse_Mul
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Mul))
    is
-      Left : Natural := Parse_Unary (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
+      Left := Parse_Unary (Source, Pos, N, Depth, Ok);
       loop
-         Skip_Spaces (S);
-         if Match (S, '%') then
-            declare
-               Right : constant Natural := Parse_Unary (S, N);
-            begin
-               Left := (if Right = 0 then 0 else Left mod Right);
-            end;
-         elsif Match (S, '*') then
-            Left := Left * Parse_Unary (S, N);
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Skip_Spaces (Source, Pos);
+         Found := Match (Source, Pos, '%');
+         if Found then
+            Right := Parse_Unary (Source, Pos, N, Depth, Ok);
+            Left := (if Right = 0 then 0 else Left mod Right);
          else
-            exit;
+            Found := Match (Source, Pos, '*');
+            exit when not Found;
+            Right := Parse_Unary (Source, Pos, N, Depth, Ok);
+            if Right /= 0 and then Left > Natural'Last / Right then
+               Ok := False;
+               Left := 0;
+            else
+               Left := Left * Right;
+            end if;
          end if;
       end loop;
       return Left;
    end Parse_Mul;
 
    function Parse_Add
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Add))
    is
-      Left : Natural := Parse_Mul (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
+      Left := Parse_Mul (Source, Pos, N, Depth, Ok);
       loop
-         Skip_Spaces (S);
-         if Match (S, '+') then
-            Left := Left + Parse_Mul (S, N);
-         elsif Match (S, '-') then
-            declare
-               Right : constant Natural := Parse_Mul (S, N);
-            begin
-               Left := (if Right > Left then 0 else Left - Right);
-            end;
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Skip_Spaces (Source, Pos);
+         Found := Match (Source, Pos, '+');
+         if Found then
+            Right := Parse_Mul (Source, Pos, N, Depth, Ok);
+            if Left > Natural'Last - Right then
+               Ok := False;
+               Left := 0;
+            else
+               Left := Left + Right;
+            end if;
          else
-            exit;
+            Found := Match (Source, Pos, '-');
+            exit when not Found;
+            Right := Parse_Mul (Source, Pos, N, Depth, Ok);
+            Left := (if Right > Left then 0 else Left - Right);
          end if;
       end loop;
       return Left;
    end Parse_Add;
 
    function Parse_Rel
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Rel))
    is
-      Left : constant Natural := Parse_Add (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
-      Skip_Spaces (S);
-      if Match2 (S, '<', '=') then
-         return (if Left <= Parse_Add (S, N) then 1 else 0);
-      elsif Match2 (S, '>', '=') then
-         return (if Left >= Parse_Add (S, N) then 1 else 0);
-      elsif not At_End (S) and then Peek (S) = '<'
-        and then (S.Pos + 1 > S.Source'Last or else S.Source (S.Pos + 1) /= '=')
+      Left := Parse_Add (Source, Pos, N, Depth, Ok);
+      Skip_Spaces (Source, Pos);
+      Found := Match2 (Source, Pos, '<', '=');
+      if Found then
+         Right := Parse_Add (Source, Pos, N, Depth, Ok);
+         return (if Left <= Right then 1 else 0);
+      end if;
+      Found := Match2 (Source, Pos, '>', '=');
+      if Found then
+         Right := Parse_Add (Source, Pos, N, Depth, Ok);
+         return (if Left >= Right then 1 else 0);
+      end if;
+      if not At_End (Source, Pos) and then Peek (Source, Pos) = '<'
+        and then (Pos + 1 > Source'Last or else Source (Pos + 1) /= '=')
       then
-         if Match (S, '<') then
-            return (if Left < Parse_Add (S, N) then 1 else 0);
+         Found := Match (Source, Pos, '<');
+         if Found then
+            Right := Parse_Add (Source, Pos, N, Depth, Ok);
+            return (if Left < Right then 1 else 0);
          end if;
-      elsif not At_End (S) and then Peek (S) = '>'
-        and then (S.Pos + 1 > S.Source'Last or else S.Source (S.Pos + 1) /= '=')
+      elsif not At_End (Source, Pos) and then Peek (Source, Pos) = '>'
+        and then (Pos + 1 > Source'Last or else Source (Pos + 1) /= '=')
       then
-         if Match (S, '>') then
-            return (if Left > Parse_Add (S, N) then 1 else 0);
+         Found := Match (Source, Pos, '>');
+         if Found then
+            Right := Parse_Add (Source, Pos, N, Depth, Ok);
+            return (if Left > Right then 1 else 0);
          end if;
       end if;
       return Left;
    end Parse_Rel;
 
    function Parse_Eq
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Eq))
    is
-      Left : Natural := Parse_Rel (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
+      Left := Parse_Rel (Source, Pos, N, Depth, Ok);
       loop
-         Skip_Spaces (S);
-         if Match2 (S, '=', '=') then
-            Left := (if Left = Parse_Rel (S, N) then 1 else 0);
-         elsif Match2 (S, '!', '=') then
-            Left := (if Left /= Parse_Rel (S, N) then 1 else 0);
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Skip_Spaces (Source, Pos);
+         Found := Match2 (Source, Pos, '=', '=');
+         if Found then
+            Right := Parse_Rel (Source, Pos, N, Depth, Ok);
+            Left := (if Left = Right then 1 else 0);
          else
-            exit;
+            Found := Match2 (Source, Pos, '!', '=');
+            exit when not Found;
+            Right := Parse_Rel (Source, Pos, N, Depth, Ok);
+            Left := (if Left /= Right then 1 else 0);
          end if;
       end loop;
       return Left;
    end Parse_Eq;
 
    function Parse_And
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Logical_And))
    is
-      Left : Natural := Parse_Eq (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
+      Left := Parse_Eq (Source, Pos, N, Depth, Ok);
       loop
-         Skip_Spaces (S);
-         if Match2 (S, '&', '&') then
-            declare
-               Right : constant Natural := Parse_Eq (S, N);
-            begin
-               Left := (if Left /= 0 and then Right /= 0 then 1 else 0);
-            end;
-         else
-            exit;
-         end if;
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Skip_Spaces (Source, Pos);
+         Found := Match2 (Source, Pos, '&', '&');
+         exit when not Found;
+         Right := Parse_Eq (Source, Pos, N, Depth, Ok);
+         Left := (if Left /= 0 and then Right /= 0 then 1 else 0);
       end loop;
       return Left;
    end Parse_And;
 
    function Parse_Or
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
+   with Side_Effects,
+        Pre  => Within (Source, Pos),
+        Post => Within (Source, Pos) and then Pos >= Pos'Old,
+        Subprogram_Variant =>
+          (Decreases => Max_Nesting - Depth, Decreases => Rule'Pos (Logical_Or))
    is
-      Left : Natural := Parse_And (S, N);
+      Left, Right : Natural;
+      Found       : Boolean;
    begin
+      Left := Parse_And (Source, Pos, N, Depth, Ok);
       loop
-         Skip_Spaces (S);
-         if Match2 (S, '|', '|') then
-            declare
-               Right : constant Natural := Parse_And (S, N);
-            begin
-               Left := (if Left /= 0 or else Right /= 0 then 1 else 0);
-            end;
-         else
-            exit;
-         end if;
+         pragma Loop_Invariant (Within (Source, Pos) and then Pos >= Pos'Loop_Entry);
+         pragma Loop_Variant (Increases => Pos);
+         Skip_Spaces (Source, Pos);
+         Found := Match2 (Source, Pos, '|', '|');
+         exit when not Found;
+         Right := Parse_And (Source, Pos, N, Depth, Ok);
+         Left := (if Left /= 0 or else Right /= 0 then 1 else 0);
       end loop;
       return Left;
    end Parse_Or;
 
    function Parse_Ternary
-     (S : in out Parser_State; N : Natural) return Natural
+     (Source : String;
+      Pos    : in out Positive;
+      N      : Natural;
+      Depth  : Nesting;
+      Ok     : in out Boolean) return Natural
    is
-      Cond : constant Natural := Parse_Or (S, N);
+      Cond, Then_Val, Else_Val : Natural;
+      Found, Discard           : Boolean;
    begin
-      Skip_Spaces (S);
-      if Match (S, '?') then
-         declare
-            Then_Val : constant Natural := Parse_Ternary (S, N);
-            Discard  : Boolean;
-         begin
-            Skip_Spaces (S);
-            Discard := Match (S, ':');
-            declare
-               Else_Val : constant Natural := Parse_Ternary (S, N);
-            begin
-               return (if Cond /= 0 then Then_Val else Else_Val);
-            end;
-         end;
+      Cond := Parse_Or (Source, Pos, N, Depth, Ok);
+      Skip_Spaces (Source, Pos);
+      Found := Match (Source, Pos, '?');
+      if Found then
+         if Depth = Max_Nesting then
+            Ok := False;
+            return 0;
+         end if;
+         Then_Val := Parse_Ternary (Source, Pos, N, Depth + 1, Ok);
+         Skip_Spaces (Source, Pos);
+         Discard := Match (Source, Pos, ':');
+         Else_Val := Parse_Ternary (Source, Pos, N, Depth + 1, Ok);
+         return (if Cond /= 0 then Then_Val else Else_Val);
       end if;
       return Cond;
    end Parse_Ternary;
 
-   function Evaluate (Formula : String; N : Natural) return Natural is
-      F : aliased constant String := Formula;
-      S : Parser_State := (Source => F'Unchecked_Access, Pos => F'First);
+   function Evaluate (Formula : String; N : Natural) return Evaluation is
+      Pos   : Positive;
+      Ok    : Boolean := True;
+      Value : Natural;
    begin
-      return Parse_Ternary (S, N);
+      if Formula'Length = 0 then
+         return (Valid => False);
+      end if;
+      Pos := Formula'First;
+      Value := Parse_Ternary (Formula, Pos, N, 0, Ok);
+      return (if Ok then (Valid => True, Value => Value) else (Valid => False));
    end Evaluate;
 
 end Adi.I18N.Plural;

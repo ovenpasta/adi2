@@ -205,6 +205,12 @@ The grids of widgets and documents.
 | `Max_Template_Names` | 48 | names one track list gives its lines, each `repeat()` counted | the track list is invalid and dropped |
 | `Max_Named_Line` | 65,537 | the last line a track list can name | the track list is invalid and dropped |
 
+## `Adi.I18N.Plural`
+
+| Constant | Value | Bounds | Past it |
+|----------|-------|--------|---------|
+| `Max_Nesting` | 32 | parentheses, `!` and ternaries a plural formula nests (the evaluator's recursion) | the formula is invalid: the default, `n != 1`, picks the form |
+
 ## `Adi.Font`
 
 | Constant | Value | Bounds | Past it |

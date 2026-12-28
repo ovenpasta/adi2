@@ -71,15 +71,17 @@ configure to refresh it from the source tree.
 SVG is rendered in Ada (`src/svg`, `src/vg`): no library of its own.
 
 Its units are SPARK, but for `Adi.SVG` and the body of
-`Adi.SVG_DOM.Colors`, as are `Adi.UTF8`, `Adi.Line_Breaks`, `Adi.Bidi`
-and `Adi.Bidi.Algorithm`, but for the two bodies that hold its arrays on
-the heap. With GNATprove (`alr get gnatprove`) on the path:
+`Adi.SVG_DOM.Colors`, as are `Adi.UTF8`, `Adi.Line_Breaks`,
+`Adi.I18N.Plural`, `Adi.Bidi` and `Adi.Bidi.Algorithm`, but for the two
+bodies that hold its arrays on the heap. With GNATprove
+(`alr get gnatprove`) on the path:
 
 ```bash
 gnatprove -P proof/adi_proof.gpr -j0 -u adi-vg.adb adi-vg-scan.adb \
     adi-vg-paths.adb adi-vg-raster.adb adi-vg-strokes.adb \
     adi-vg-software.adb adi-svg_dom.adb adi-svg_dom-proof_drawing.ads \
-    adi-utf8.adb adi-line_breaks.adb adi-bidi.adb adi-bidi-algorithm.adb
+    adi-utf8.adb adi-line_breaks.adb adi-bidi.adb adi-bidi-algorithm.adb \
+    adi-i18n-plural.adb
 ```
 
 proves no run-time error, leak or endless loop: any message but a warning

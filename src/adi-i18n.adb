@@ -191,8 +191,11 @@ package body Adi.I18N is
          declare
             FR    : constant Catalog.Formula_Record :=
               Lookup_Formula_With_Fallback (Lang);
-            Index : Natural :=
+            Found : constant Plural.Evaluation :=
               Plural.Evaluate (To_String (FR.Formula), N);
+            --  A formula that cannot be read is the default, n != 1.
+            Index : Natural :=
+              (if Found.Valid then Found.Value elsif N = 1 then 0 else 1);
          begin
             if Index > Forms'Last then
                Index := Forms'Last;

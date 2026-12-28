@@ -314,7 +314,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Drawn   : constant Boolean :=
         Style.Background_Color /= Default_Background
         or else Style.Background_Image /= Default_Background_Image
-        or else Border /= Zero_Edges;
+        or else Border /= Zero_Edges
+        or else Style.Outline_Style /= Outline_None;
       Offsets : constant Boolean :=
         Margin.Left /= 0.0 or else Margin.Right /= 0.0
         or else Border.Left > 0.0 or else Border.Right > 0.0

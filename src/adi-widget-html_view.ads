@@ -437,7 +437,8 @@ package Adi.Widget.Html_View is
    --  Selects the word, and activates no link or summary.
    overriding procedure On_Long_Press (Self : in out Html_View; X, Y : Pixel_Type);
 
-   --  Ctrl+A selects all, Ctrl+C copies the selected text.
+   --  Ctrl+A selects all, Ctrl+C copies the selected text; Enter
+   --  activates the focused link, and Enter or Space the focused summary.
    overriding procedure On_Key_Down
      (Self     : in out Html_View;
       Scancode : Adi.SDL.Events.SDL_Scancode;
@@ -668,6 +669,15 @@ private
    --  so that its release clicks; or select, up to the pointer.
    type Pointer_Gesture is (No_Gesture, Press_Held, Drag_Selecting);
 
+   --  Whether the node Tab goes on from has the focus, and whether
+   --  :focus-visible shows it, as when the keyboard put it there.
+   type Focus_State is (Not_Focused, Focused, Focused_Visibly);
+
+   --  The element in each state a selector can ask of one, 0 for none and
+   --  where no rule of the sheet selects on the state.
+   type State_Nodes is array (Adi.HTML_Selectors.Dynamic_State) of Natural;
+   type State_Flags is array (Adi.HTML_Selectors.Dynamic_State) of Boolean;
+
    --  A piece of a text node, Length bytes from Start, Spaced_Words after
    --  a collapsed space; a collapsed space apart from any; or a br or
    --  preserved newline. The last two have no Length. One item draws a
@@ -769,10 +779,7 @@ private
       --  Store_Gen, equal handles are equal styles.
       Main_Style  : Adi.Resolved_Styles.Resolved_Handle;
       Text_Style  : Adi.Resolved_Styles.Resolved_Handle;
-      --  The elements under the pointer and pressed, while the sheet has
-      --  rules that select on them; 0 otherwise.
-      Hover_Node  : Natural := 0;
-      Active_Node : Natural := 0;
+      States      : State_Nodes := [others => 0];
    end record;
 
    --  How a layout measures an item: as laid out, or for its narrowest
@@ -1166,12 +1173,12 @@ private
       Root_Font_Size  : Adi.CSS_Styles.Length_Value :=
         Adi.CSS_Styles.Default_Font_Size;
       Hovered_Href    : Unbounded_String := Null_Unbounded_String;
-      --  The CSS_Sheet's rules in the order written, and whether any
-      --  selects on :hover or :active.
+      --  The CSS_Sheet's rules in the order written, and the states any
+      --  selects on.
       Sheet_Rules     : Sheet_Rule_Vectors.Vector;
       Rule_Filters    : Rule_Filter_Vectors.Vector;
       Sheet_Slots     : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
-      Dynamic_Rules   : Boolean := False;
+      State_Rules     : State_Flags := [others => False];
       --  Some rule is for a ::before or ::after; and the nodes made for
       --  them in this layout, by their element's index.
       Has_Pseudo_Rules : Boolean := False;
@@ -1226,9 +1233,8 @@ private
       Declaration_Slots : Adi.CSS_Styles.Rule_Pools.Rule_Pool;
       --  The characters of the cache's keys.
       Declaration_Bytes : Natural := 0;
-      Cascade_Hover   : Natural := 0;
-      Cascade_Active  : Natural := 0;
-      Cascade_Inside  : Boolean := False;
+      --  What the cascades were made for.
+      Cascade_States  : State_Nodes := [others => 0];
       --  The document's own CSS, the media queries of it and the default
       --  sheet, and how they answered for the viewport the sheet was
       --  loaded for: a viewport that answers otherwise reloads it.
@@ -1277,6 +1283,12 @@ private
       Pressed_Summary : Natural := 0;
       Pressed_Href    : Unbounded_String := Null_Unbounded_String;
       Pressed_Is_Link : Boolean := False;
+      --  The node Tab goes on from, the last one focused, pressed or
+      --  jumped to, or 0; whether it has the document's focus; and
+      --  whether the next layout is to scroll to it.
+      Tab_From        : Natural := 0;
+      Focus           : Focus_State := Not_Focused;
+      Focus_Due       : Boolean := False;
 
       --  Cached size from the most recent Layout_And_Build pass.  Used
       --  by Measure_Content so the widget reports its real document
@@ -1425,6 +1437,14 @@ private
 
       Layout_Passes : Pass_Count := 0;
       Stats         : Html_Statistics;   end record;
+
+   --  The document's focus shows only while the view has the window's.
+   overriding procedure On_Focus_Gained (Self : in out Html_View);
+   overriding procedure On_Focus_Lost (Self : in out Html_View);
+
+   --  Moves the document's focus among its links and shown summaries.
+   overriding function Tab_Within
+     (Self : in out Html_View; Backward, Entering : Boolean) return Boolean;
 
    overriding function Background_Layers
      (Self : in out Html_View; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)

@@ -3890,6 +3890,14 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
       end if;
 
       if Scancode = Adi.SDL.Events.SDL_SCANCODE_TAB then
+         if Is_Focus_Candidate (W.Focused_Widget)
+           and then Is_In_Subtree (Key_Root, W.Focused_Widget)
+           and then Adi.Widget.Window_Bridge.Tab_Within
+                      (W.Focused_Widget, Backward => Shift_Mod, Entering => False)
+         then
+            return;
+         end if;
+
          if Shift_Mod then
             Next_Focus := Prev_Focusable (Key_Root, W.Focused_Widget);
             if not Is_Valid (Next_Focus) then
@@ -3904,6 +3912,11 @@ procedure On_Mouse_Move (W : in out Window; X, Y : Pixel_Type) is
 
          if Is_Valid (Next_Focus) then
             Set_Focused_Widget (W, Next_Focus);
+            --  Also where it was the only one, and the focus goes round.
+            if W.Focused_Widget = Next_Focus then
+               Taken := Adi.Widget.Window_Bridge.Tab_Within
+                 (Next_Focus, Backward => Shift_Mod, Entering => True);
+            end if;
          end if;
          return;
       end if;

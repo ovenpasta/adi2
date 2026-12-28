@@ -1073,6 +1073,14 @@ private
    --  cannot switch it off. It clips only the parts the widget scrolls.
    function Clips_Own_Content (W : Widget) return Boolean;
 
+   --  Tab, or Shift+Tab (Backward), for a widget holding what takes the
+   --  keyboard but is no widget, as an Html_View's links: moves to the
+   --  next of it, or Entering, the focus come by that key from another
+   --  widget, to the first. False with none further that way: the window
+   --  then moves the focus on. The window asks through Window_Bridge.
+   function Tab_Within
+     (W : in out Widget; Backward, Entering : Boolean) return Boolean;
+
    --  One background layer ready to paint: Gradient, or Image where it
    --  has no stops, over Tile, relative to the item's box, and repeated
    --  or not along each axis.

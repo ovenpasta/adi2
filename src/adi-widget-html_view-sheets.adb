@@ -168,7 +168,7 @@ package body Adi.Widget.Html_View.Sheets is
          Report => False, Quirks => Self.Doc.Mode = Quirks);
       Self.Doc.Sheet_Rules.Clear;
       Clear (Self.Doc.Sheet_Slots);
-      Self.Doc.Dynamic_Rules := False;
+      Self.Doc.State_Rules := [others => False];
       Self.Doc.Has_Pseudo_Rules := False;
       Self.Doc.Element_Index := (others => <>);
       Self.Doc.Pseudo_Index := (others => <>);
@@ -255,8 +255,10 @@ package body Adi.Widget.Html_View.Sheets is
                  Self.Doc.Has_Pseudo_Rules
                  or else Adi.HTML_Selectors."/="
                            (Adi.HTML_Selectors.Pseudo_Of (Sel), Adi.HTML_Selectors.No_Pseudo);
-               Self.Doc.Dynamic_Rules :=
-                 Self.Doc.Dynamic_Rules or else Adi.HTML_Selectors.Is_Dynamic (Sel);
+               for S in Self.Doc.State_Rules'Range loop
+                  Self.Doc.State_Rules (S) :=
+                    Self.Doc.State_Rules (S) or else Adi.HTML_Selectors.Is_Dynamic (Sel, S);
+               end loop;
                declare
                   Index : constant Positive := Positive (Self.Doc.Sheet_Rules.Last_Index);
 

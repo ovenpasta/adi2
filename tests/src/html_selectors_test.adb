@@ -601,7 +601,7 @@ begin
    declare
       S : Selector;
    begin
-      Assert (Parse ("div:has(a:hover)", S) and then Is_Dynamic (S), "a :hover in :has() is dynamic");
+      Assert (Parse ("div:has(a:hover)", S) and then Is_Dynamic (S, Hovered), "a :hover in :has() is dynamic");
    end;
 
    Section ("backtracking");
@@ -942,10 +942,14 @@ begin
    declare
       S : Selector;
    begin
-      Assert (Parse ("div:hover p", S) and then Is_Dynamic (S), ":hover is dynamic");
-      Assert (Parse ("a:active", S) and then Is_Dynamic (S), ":active is dynamic");
-      Assert (Parse ("li:first-child", S) and then not Is_Dynamic (S),
+      Assert (Parse ("div:hover p", S) and then Is_Dynamic (S, Hovered), ":hover is dynamic");
+      Assert (Parse ("a:active", S) and then Is_Dynamic (S, Activated), ":active is dynamic");
+      Assert (Parse ("li:first-child", S)
+              and then (for all State in Dynamic_State => not Is_Dynamic (S, State)),
               ":first-child is not");
+      Assert (Parse ("p:not(:focus-within) a", S) and then Is_Dynamic (S, Focused_Within)
+              and then not Is_Dynamic (S, Focused) and then not Is_Dynamic (S, Hovered),
+              ":focus-within is, by the focus alone");
    end;
 
    Finish;

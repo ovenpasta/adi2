@@ -20,7 +20,7 @@ private with Interfaces;
 --  :only-of-type, :nth-child(), :nth-last-child(), :nth-of-type(),
 --  :nth-last-of-type() (An+B, odd, even), :root, :empty, :disabled,
 --  :enabled, :checked, :dir(ltr) and :dir(rtl) (another argument
---  matches nothing); :focus, :focus-visible, :focus-within, :target,
+--  matches nothing), :focus, :focus-visible and :focus-within; :target,
 --  :indeterminate, :placeholder-shown and :popover-open, which no
 --  element of a document is in; :is(), :where() and :not(); and :has(),
 --  of relative selectors (> img, + p, ~ li, or a descendant), none of
@@ -103,11 +103,14 @@ package Adi.HTML_Selectors is
      (S       : Selector;
       Process : not null access procedure (Kind : Name_Kind; Name : String));
 
-   --  Whether any compound names :hover or :active, so a change in which
-   --  element is under the pointer can change what the selector matches.
-   function Is_Dynamic (S : Selector) return Boolean;
+   --  What :hover, :active, :focus, :focus-visible and :focus-within
+   --  ask of an element.
+   type Dynamic_State is
+     (Hovered, Activated, Focused, Focused_Visibly, Focused_Within);
 
-   type Dynamic_State is (Hovered, Activated);
+   --  Whether any compound names State's pseudo-class, so a change in
+   --  which element is in it can change what the selector matches.
+   function Is_Dynamic (S : Selector; State : Dynamic_State) return Boolean;
 
    --  A document as the matcher reads it. Elements are positive indices,
    --  0 is none. Names come back as written; the matcher folds case.
@@ -198,9 +201,10 @@ private
 
    type Combinator is (None, Descendant, Child, Next_Sibling, Later_Sibling);
 
-   --  Never: a state a document never shows (:focus, :target, ...).
+   --  Never: a state a document never shows (:target, ...).
    type Pseudo_Class is
-     (Hover, Active, Link, Visited, First_Child, Last_Child, Never,
+     (Hover, Active, Focus, Focus_Visible, Focus_Within,
+      Link, Visited, First_Child, Last_Child, Never,
       Disabled, Enabled, Checked, Root, Empty,
       First_Of_Type, Last_Of_Type, Only_Child, Only_Of_Type,
       Dir_LTR, Dir_RTL);

@@ -1880,6 +1880,8 @@ package body Adi.Widget.Html_View.Parser is
       Self.Doc.Hovered_Node := 0;
       Self.Doc.Active_Node := 0;
       Self.Doc.Pressed_Summary := 0;
+      Self.Doc.Tab_From := 0;
+      Self.Doc.Focus := Not_Focused;
       Self.Doc.Details.Clear;
       --  An empty source is no document, in no quirks, as after Clear.
       Self.Doc.Mode :=

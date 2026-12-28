@@ -53,4 +53,9 @@ package Adi.Widget.Window_Bridge is
    function Is_Window_Top (H : Widget_Handle) return Boolean;
    procedure Set_Window_Top (H : Widget_Handle; Top : Boolean);
 
+   --  Tab among what H, focused, holds that is no widget
+   --  (Adi.Widget.Tab_Within).
+   function Tab_Within
+     (H : Widget_Handle; Backward, Entering : Boolean) return Boolean;
+
 end Adi.Widget.Window_Bridge;

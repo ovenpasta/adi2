@@ -793,17 +793,17 @@ package body Adi.Widget.Html_View.Cascade is
      (D.View.Doc.Nodes (E).Kind = Element_Node
       and then D.View.Doc.Nodes (E).Children.Is_Empty);
 
-   --  The hovered or pressed element, and every element it is inside.
+   --  The hovered or pressed element, and every element it is inside; the
+   --  focused one alone, but for :focus-within.
    overriding function In_State
      (D : View_Document; E : Positive; State : Adi.HTML_Selectors.Dynamic_State)
       return Boolean
    is
-      use type Adi.HTML_Selectors.Dynamic_State;
-      P : Natural :=
-        (if State /= Adi.HTML_Selectors.Hovered then D.View.Doc.Active_Node
-         elsif Get_States (D.View.all) (State_Hovered) then D.View.Doc.Hovered_Node
-         else 0);
+      P : Natural := D.View.Doc.Cascade_States (State);
    begin
+      if State in Adi.HTML_Selectors.Focused | Adi.HTML_Selectors.Focused_Visibly then
+         return P = E;
+      end if;
       while P /= 0 loop
          if P = E then
             return True;
@@ -1442,20 +1442,33 @@ package body Adi.Widget.Html_View.Cascade is
       Self.Doc.SVG_Text_Bytes := 0;
    end Drop_Cascades;
 
-   procedure Follow_Pointer (Self : in out Html_View) is
-      Inside : constant Boolean := Pointer_Inside (Self);
+   function Current_States (Self : Html_View) return State_Nodes is
+      use Adi.HTML_Selectors;
+      Shown : constant Focus_State :=
+        (if Get_States (Self) (State_Focused) then Self.Doc.Focus else Not_Focused);
+
+      function Node_In (State : Dynamic_State) return Natural is
+        (case State is
+            when Hovered =>
+              (if Self.Doc.Gesture = Drag_Selecting then Self.Doc.Cascade_States (Hovered)
+               elsif Get_States (Self) (State_Hovered) then Self.Doc.Hovered_Node else 0),
+            when Activated => Self.Doc.Active_Node,
+            when Focused | Focused_Within =>
+              (if Shown /= Not_Focused then Self.Doc.Tab_From else 0),
+            when Focused_Visibly =>
+              (if Shown = Focused_Visibly then Self.Doc.Tab_From else 0));
    begin
-      if Self.Doc.Dynamic_Rules
-        and then (Self.Doc.Cascade_Hover /= Self.Doc.Hovered_Node
-                  or else Self.Doc.Cascade_Active /= Self.Doc.Active_Node
-                  or else Self.Doc.Cascade_Inside /= Inside)
-      then
+      return [for S in Dynamic_State => (if Self.Doc.State_Rules (S) then Node_In (S) else 0)];
+   end Current_States;
+
+   procedure Follow_States (Self : in out Html_View) is
+      States : constant State_Nodes := Current_States (Self);
+   begin
+      if Self.Doc.Cascade_States /= States then
          Drop_Cascades (Self);
-         Self.Doc.Cascade_Hover := Self.Doc.Hovered_Node;
-         Self.Doc.Cascade_Active := Self.Doc.Active_Node;
-         Self.Doc.Cascade_Inside := Inside;
+         Self.Doc.Cascade_States := States;
       end if;
-   end Follow_Pointer;
+   end Follow_States;
 
    --  An svg's content is no CSS boxes: its display: contents makes
    --  none, as display: none does (CSS Display 3, appendix B, for
@@ -1490,11 +1503,11 @@ package body Adi.Widget.Html_View.Cascade is
           Aligned_By => C.Aligned_By));
    end Store_Cascade;
 
-   --  Element's cascade computed, if it is not; see Follow_Pointer.
+   --  Element's cascade computed, if it is not; see Follow_States.
    procedure Ensure_Cascade (Self : in out Html_View; Element : Positive) is
       use type Ada.Containers.Count_Type;
    begin
-      Follow_Pointer (Self);
+      Follow_States (Self);
 
       --  Grown with entries that say they hold nothing, one at a time:
       --  Set_Length does not promise to initialise what it adds, and

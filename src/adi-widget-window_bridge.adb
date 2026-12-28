@@ -50,4 +50,12 @@ package body Adi.Widget.Window_Bridge is
       end if;
    end Set_Window_Top;
 
+   function Tab_Within
+     (H : Widget_Handle; Backward, Entering : Boolean) return Boolean
+   is
+      Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
+   begin
+      return Obj /= null and then Tab_Within (Obj.all, Backward, Entering);
+   end Tab_Within;
+
 end Adi.Widget.Window_Bridge;

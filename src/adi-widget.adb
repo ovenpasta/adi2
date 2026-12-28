@@ -8514,6 +8514,14 @@ package body Adi.Widget is
       return False;
    end Clips_Own_Content;
 
+   function Tab_Within
+     (W : in out Widget; Backward, Entering : Boolean) return Boolean
+   is
+      pragma Unreferenced (W, Backward, Entering);
+   begin
+      return False;
+   end Tab_Within;
+
    function Background_Layers
      (W : in out Widget; Index : Positive; Shape : Rectangle; Radii : Corner_Pixels)
       return Painted_Layer_Vectors.Vector

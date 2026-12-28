@@ -340,6 +340,7 @@ package body Adi.Widget.Html_View is
          Self.Doc.Anchor := (others => <>);
          Self.Doc.Gesture := No_Gesture;
          Self.Doc.Layout_Cache.Runs.Clear;
+         Self.Doc.Layout_Cache.Links.Clear;
          Parse_HTML (Self, Source);
       exception
          when E : others =>
@@ -927,11 +928,7 @@ package body Adi.Widget.Html_View is
          Root_Font  => Self.Doc.Root_Font_Size,
          Main_Style => Main_Style,
          Text_Style => Get_Resolved_Part_Handle (Self, Text_Part),
-         --  A pointer that has left the view hovers nothing in it.
-         Hover_Node  =>
-           (if Self.Doc.Dynamic_Rules and then Pointer_Inside (Self)
-            then Self.Doc.Hovered_Node else 0),
-         Active_Node => (if Self.Doc.Dynamic_Rules then Self.Doc.Active_Node else 0));
+         States     => Current_States (Self));
    end Current_Key;
 
    --  The buffer must never have been rendered: rendering fills the
@@ -1089,6 +1086,36 @@ package body Adi.Widget.Html_View is
       Doc.Target := 0;
    end Follow_Target;
 
+   --  Scrolls to the element Tab reached, as L has it: its middle to the
+   --  view's, or its top where it is taller, unless it all shows.
+   procedure Follow_Focus (Self : in out Html_View; L : Document_Layout) is
+      Top    : Pixel_Type := Pixel_Type'Last;
+      Bottom : Pixel_Type := 0.0;
+   begin
+      if not Self.Doc.Focus_Due or else not L.Sized then
+         return;
+      end if;
+      Self.Doc.Focus_Due := False;
+      for F of L.Links loop
+         if F.Node = Self.Doc.Tab_From then
+            Top := Pixel_Type'Min (Top, F.Geometry.Y);
+            Bottom := Pixel_Type'Max (Bottom, F.Geometry.Y + F.Geometry.Height);
+         end if;
+      end loop;
+      if Is_Scroll_Enabled_Y (Self)
+        and then (Top < Self.Scroll_Offset_Y
+                  or else Bottom > Self.Scroll_Offset_Y + L.Viewport_H)
+      then
+         Move_Scroll
+           (Self,
+            Pixel_Type'Max
+              (0.0,
+               Pixel_Type'Min
+                 (Pixel_Type'Min (Top, (Top + Bottom - L.Viewport_H) / 2.0),
+                  L.Scroll_H - L.Viewport_H)));
+      end if;
+   end Follow_Focus;
+
    procedure Layout_And_Build (Self : in out Html_View) is
       Laid_Out : Boolean := False;
    begin
@@ -1101,7 +1128,7 @@ package body Adi.Widget.Html_View is
          Laid_Out := True;
          Self.Layout_Passes := Self.Layout_Passes + 1;
          --  Generated nodes go only with the cascade they came from.
-         Follow_Pointer (Self);
+         Follow_States (Self);
          if not Self.Doc.Generated_Current then
             Drop_Generated (Self);
             Self.Doc.Generated_Current := True;
@@ -1150,6 +1177,7 @@ package body Adi.Widget.Html_View is
             Follow_Target (Self, Self.Doc.Layout_Cache);
          end if;
          Take_Extent (Self, Self.Doc.Layout_Cache);
+         Follow_Focus (Self, Self.Doc.Layout_Cache);
          Emit_Items (Self, Self.Doc.Layout_Cache);
          Self.Stats.Emit_Time := Since (Started);
       end;
@@ -1975,6 +2003,114 @@ package body Adi.Widget.Html_View is
       Mark_Dirty (Self);
    end Details_Changed;
 
+   --  Tab goes on from Node, which has the document's focus as State says.
+   procedure Set_Focus_At (Self : in out Html_View; Node : Natural; State : Focus_State) is
+   begin
+      Self.Doc.Tab_From := Node;
+      Self.Doc.Focus := State;
+      Mark_Dirty (Self);
+   end Set_Focus_At;
+
+   overriding procedure On_Focus_Gained (Self : in out Html_View) is
+   begin
+      if Self.Doc /= null then
+         Set_Focus_At (Self, Self.Doc.Tab_From, Self.Doc.Focus);
+      end if;
+   end On_Focus_Gained;
+
+   overriding procedure On_Focus_Lost (Self : in out Html_View) renames On_Focus_Gained;
+
+   --  Whether Node, a link or shown summary laid out, may have the focus:
+   --  not under visibility: hidden, but at opacity: 0, which a sheet may
+   --  give a link it shows once focused.
+   function Takes_Focus (Self : Html_View; Node : Natural) return Boolean is
+      P : Natural := Node;
+   begin
+      while P in 1 .. Natural (Self.Doc.Cascades.Length) and then Self.Doc.Cascades (P).Valid loop
+         if Cascaded (Self, P, Prop_Visibility) = Valued then
+            return Visibility_Of (Cascaded_Value (Self, P, Prop_Visibility)) = Visibility_Visible;
+         end if;
+         P := Self.Doc.Nodes (P).Parent;
+      end loop;
+      return Node /= 0;
+   end Takes_Focus;
+
+   --  The focused element's first fragment in the last layout, or 0.
+   function Focused_Fragment (Self : Html_View) return Natural is
+   begin
+      if Self.Doc /= null and then Self.Doc.Focus /= Not_Focused then
+         for I in 1 .. Natural (Self.Doc.Layout_Cache.Links.Length) loop
+            if Self.Doc.Layout_Cache.Links (I).Node = Self.Doc.Tab_From then
+               return (if Takes_Focus (Self, Self.Doc.Tab_From) then I else 0);
+            end if;
+         end loop;
+      end if;
+      return 0;
+   end Focused_Fragment;
+
+   --  Node's tabindex, 0 for none or no number.
+   function Tab_Index (Self : Html_View; Node : Positive) return Integer is
+      Value : Integer := 0;
+   begin
+      return
+        (if Self.Doc.Nodes (Node).Kind = Element_Node
+           and then Parse_Integer
+             (Extract_Attribute (To_String (Self.Doc.Nodes (Node).Attrs.Raw_Attrs), "tabindex"),
+              Value)
+         then Value else 0);
+   end Tab_Index;
+
+   --  Node's place in HTML's sequential navigation order: by tabindex, a
+   --  positive one first, then as the document has it. A summary made for
+   --  a details element comes just after that.
+   function Tab_Place (Self : Html_View; Node : Positive) return Long_Long_Integer is
+      Index : constant Integer := Tab_Index (Self, Node);
+   begin
+      return Long_Long_Integer (if Index > 0 then Index else Integer'Last) * 2 ** 24
+        + (if Node > Self.Doc.Source_Nodes
+           then 2 * Long_Long_Integer (Self.Doc.Nodes (Node).Parent) + 1
+           else 2 * Long_Long_Integer (Node));
+   end Tab_Place;
+
+   overriding function Tab_Within
+     (Self : in out Html_View; Backward, Entering : Boolean) return Boolean
+   is
+      Next : Natural := 0;
+      Last : Natural := 0;
+      From, Best, Place : Long_Long_Integer;
+   begin
+      if Self.Doc = null then
+         return False;
+      end if;
+      From :=
+        (if Self.Doc.Tab_From /= 0 and then not (Entering and then Backward)
+         then Tab_Place (Self, Self.Doc.Tab_From)
+         elsif Backward then Long_Long_Integer'Last else 0);
+      Best := (if Backward then 0 else Long_Long_Integer'Last);
+      for F of Self.Doc.Layout_Cache.Links loop
+         if F.Node /= Last and then Takes_Focus (Self, F.Node)
+           and then Tab_Index (Self, F.Node) >= 0
+         then
+            Last := F.Node;
+            Place := Tab_Place (Self, F.Node);
+            if (if Backward then Place < From and then Place > Best
+                else Place > From and then Place < Best)
+            then
+               Best := Place;
+               Next := F.Node;
+            end if;
+         end if;
+      end loop;
+      if Next = 0 then
+         Set_Focus_At (Self, 0, Not_Focused);
+         return False;
+      end if;
+      Set_Focus_At (Self, Next, Focused_Visibly);
+      Self.Doc.Focus_Due := True;
+      Self.Scroll_Velocity_Y := 0.0;
+      return True;
+   end Tab_Within;
+
    function Scroll_To_Id (Self : in out Html_View; Id : String) return Boolean is
       Node   : Natural;
       Opened : Boolean := False;
@@ -1987,6 +2123,17 @@ package body Adi.Widget.Html_View is
       --  A fling still running would carry the view on.
       Self.Scroll_Velocity_Y := 0.0;
       Self.Doc.Target := Node;
+      --  A target that takes the focus gets it, shown if the last one's
+      --  was (Selectors 4, 9.4).
+      Set_Focus_At
+        (Self, Node,
+         (if Node = 0
+            or else (Details_Of_Summary (Self, Node) = 0
+                     and then (Self.Doc.Nodes (Node).Tag_Name /= "a"
+                               or else Length (Self.Doc.Nodes (Node).Attrs.Href_Attr) = 0))
+          then Not_Focused
+          elsif Self.Doc.Focus = Focused_Visibly then Focused_Visibly
+          else Focused));
       if Node = 0 then
          Set_Scroll_Offset_Y (Self, 0.0);
          return True;
@@ -2121,6 +2268,7 @@ package body Adi.Widget.Html_View is
       use Adi.SDL.Events;
       Href   : constant String := Link_At (Self, X, Y);
       Extend : constant Boolean := (SDL_GetModState and SDL_KMOD_SHIFT) /= 0;
+      Place  : Text_Position;
    begin
       if Button /= Left_Button then
          return;
@@ -2143,8 +2291,14 @@ package body Adi.Widget.Html_View is
         (if Href'Length = 0 and then Self.Doc.Active_Node /= 0
            and then Details_Of_Summary (Self, Self.Doc.Active_Node) /= 0
          then Self.Doc.Active_Node else 0);
-      if Self.Doc.Dynamic_Rules and then Self.Doc.Active_Node /= 0 then
-         Mark_Dirty (Self);
+
+      Place := Selection.Position_At (Self, X, Y);
+      --  A link pressed before its document is laid out is the last one's.
+      if Self.Doc.Layout_Key.Doc_Gen = Self.Doc_Generation then
+         Set_Focus_At
+           (Self,
+            (if Self.Doc.Active_Node /= 0 then Self.Doc.Active_Node else Place.Node),
+            (if Self.Doc.Active_Node /= 0 then Focused else Not_Focused));
       end if;
 
       if not Self.Selectable then
@@ -2158,7 +2312,7 @@ package body Adi.Widget.Html_View is
          Cancel_Click (Self);
       end if;
       if Clicks <= 1 then
-         Selection.Move_To (Self, Selection.Position_At (Self, X, Y), Restart => not Extend);
+         Selection.Move_To (Self, Place, Restart => not Extend);
       elsif Clicks = 2 then
          Selection.Select_Word (Self, X, Y);
       else
@@ -2203,6 +2357,16 @@ package body Adi.Widget.Html_View is
       end if;
    end On_Mouse_Move;
 
+   --  A link to Href followed: Link_Click emitted.
+   procedure Activate_Link (Self : in out Html_View; Href : String) is
+      H : constant Html_View_Handle := Try_As_Html_View (Get_Handle (Widget'Class (Self)));
+      procedure Call (CB : Link_Click_Callback) is
+      begin CB (H, Href); end Call;
+      procedure Emit is new Link_Click_Signals.For_Each (Call);
+   begin
+      Emit (Self.Link_Click);
+   end Activate_Link;
+
    overriding procedure On_Mouse_Up
      (Self   : in out Html_View;
       X, Y   : Pixel_Type;
@@ -2219,9 +2383,7 @@ package body Adi.Widget.Html_View is
       if Self.Doc.Gesture = Drag_Selecting then
          Self.Doc.Gesture := No_Gesture;
          Follow_Hover (Self, X, Y);
-         if Self.Doc.Dynamic_Rules then
-            Mark_Dirty (Self);
-         end if;
+         Mark_Dirty (Self);
          return;
       end if;
       Self.Doc.Gesture := No_Gesture;
@@ -2232,16 +2394,7 @@ package body Adi.Widget.Html_View is
         and then Href = To_String (Self.Doc.Pressed_Href)
         and then Self.Link_Click.Subscriber_Count > 0
       then
-         declare
-            S_H : constant Html_View_Handle :=
-              Try_As_Html_View (Get_Handle (Widget'Class (Self)));
-            H : constant String := Href;
-            procedure Call (CB : Link_Click_Callback) is
-            begin CB (S_H, H); end Call;
-            procedure Emit is new Link_Click_Signals.For_Each (Call);
-         begin
-            Emit (Self.Link_Click);
-         end;
+         Activate_Link (Self, Href);
       elsif Button = Left_Button and then Self.Doc.Pressed_Is_Link then
          Adi.Log.Debug ("Html_View: link click did not resolve on mouse up");
       elsif Button = Left_Button and then Self.Doc.Pressed_Summary /= 0
@@ -2261,6 +2414,12 @@ package body Adi.Widget.Html_View is
    is
       use Adi.SDL.Events;
    begin
+      if Scancode in SDL_SCANCODE_RETURN | SDL_SCANCODE_KP_ENTER | SDL_SCANCODE_SPACE then
+         return (Key_Mod and (SDL_KMOD_CTRL or SDL_KMOD_ALT or SDL_KMOD_GUI)) = 0
+           and then Focused_Fragment (Self) /= 0
+           and then (Scancode /= SDL_SCANCODE_SPACE
+                     or else Details_Of_Summary (Self, Self.Doc.Tab_From) /= 0);
+      end if;
       return Self.Selectable
         and then (Key_Mod and SDL_KMOD_CTRL) /= 0
         and then (Scancode = SDL_SCANCODE_A or else Scancode = SDL_SCANCODE_C);
@@ -2272,7 +2431,6 @@ package body Adi.Widget.Html_View is
       Key_Mod  : Adi.SDL.Events.SDL_Keymod;
       Repeat   : Boolean)
    is
-      pragma Unreferenced (Repeat);
       use type Adi.SDL.Events.SDL_Scancode;
       H : constant Html_View_Handle := Try_As_Html_View (Get_Handle (Widget'Class (Self)));
    begin
@@ -2280,6 +2438,20 @@ package body Adi.Widget.Html_View is
          return;
       elsif Scancode = Adi.SDL.Events.SDL_SCANCODE_A then
          Select_All (H);
+      elsif Scancode /= Adi.SDL.Events.SDL_SCANCODE_C then
+         if Repeat then
+            null;
+         elsif Details_Of_Summary (Self, Self.Doc.Tab_From) /= 0 then
+            Toggle_Summary (Self, Self.Doc.Tab_From);
+         else
+            declare
+               --  Copied: a callback may set another document.
+               Href : constant String :=
+                 To_String (Self.Doc.Layout_Cache.Links (Focused_Fragment (Self)).Href);
+            begin
+               Activate_Link (Self, Href);
+            end;
+         end if;
       else
          declare
             Text : constant String := Selected_Text (H);

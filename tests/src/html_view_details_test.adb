@@ -1,11 +1,18 @@
 pragma Ada_2022;
 
+with Ada.Environment_Variables;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Adi.Core;
 with Adi.CSS_Styles;
 with Adi.Image;
 with Adi.Resolved_Styles; use Adi.Resolved_Styles;
+with Adi.SDL;
+with Adi.SDL.Events;
 with Adi.Widget;
+with Adi.Widget.Box;
+with Adi.Widget.Text_Input;
+with Adi.Widget_Styles;
+with Adi.Window;
 with Adi.Widget.Html_View;
 with Adi.Widget.Html_View.Testing;
 with Test_Support; use Test_Support;
@@ -395,6 +402,310 @@ procedure Html_View_Details_Test is
       HV.Set_On_Load_Asset_Result (W, null);
    end Test_Hidden_Content_Loads_Nothing;
 
+   --  Tab among a document's links and summaries, and Enter and Space on
+   --  them, the view between two fields in a window.
+   procedure Test_Keyboard_Focus is
+      use Adi.CSS_Styles;
+      use Adi.SDL.Events;
+      use Adi.Window;
+      use type Adi.Widget.Widget_Handle;
+      use type T.Layout_Pass_Counter;
+      use type HV.Failure_Stage;
+      V        : constant HV.Html_View_Handle := HV.Create_Handle;
+      Root     : constant Adi.Widget.Widget_Handle :=
+        Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle);
+      Before   : constant Adi.Widget.Widget_Handle :=
+        Adi.Widget.Text_Input."+" (Adi.Widget.Text_Input.Create_Handle);
+      After    : constant Adi.Widget.Widget_Handle :=
+        Adi.Widget.Text_Input."+" (Adi.Widget.Text_Input.Create_Handle);
+      Win      : Window_Handle := Create_Window_Handle ("Keyboard", (300.0, 300.0));
+      Followed : Unbounded_String;
+
+      --  What following a link does besides.
+      type Consequence is (Nothing, Replaced, Cleared);
+      Then_It : Consequence := Nothing;
+
+      procedure On_Link (Self : HV.Html_View_Handle; Href : String) is
+      begin
+         case Then_It is
+            when Nothing  => null;
+            when Replaced => HV.Set_HTML (Self, "<a href='new'>new</a>");
+            when Cleared  => HV.Clear (Self);
+         end case;
+         Append (Followed, Href & ";");
+      end On_Link;
+
+      procedure Show (HTML : String) is
+      begin
+         HV.Set_HTML (V, "<style>body, p { margin: 0; font-size: 20px }</style>" & HTML);
+         Render (Win);
+      end Show;
+
+      procedure Key
+        (Code : SDL_Scancode; Mods : SDL_Keymod := 0; Repeat : Boolean := False) is
+      begin
+         On_Key_Down (Win, Code, 0, Mods, Repeat);
+         Render (Win);
+      end Key;
+
+      procedure Tab is
+      begin
+         Key (SDL_SCANCODE_TAB);
+      end Tab;
+      procedure Back is
+      begin
+         Key (SDL_SCANCODE_TAB, SDL_KMOD_SHIFT);
+      end Back;
+
+      --  Enter follows Want, "" for no link.
+      procedure At_Link (Want, What : String) is
+      begin
+         Followed := Null_Unbounded_String;
+         Key (SDL_SCANCODE_RETURN);
+         Assert (To_String (Followed) = (if Want = "" then "" else Want & ";"),
+                 What & ": """ & To_String (Followed) & """");
+      end At_Link;
+
+      --  The text item holding Needle, or 0.
+      function Item_Of (Needle : String) return Natural is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+V) loop
+            if Adi.Widget.Get_Item (+V, I).Kind = Adi.Widget.Text_Item
+              and then Index (Adi.Widget.Get_Item (+V, I).Text_Content, Needle) > 0
+            then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Item_Of;
+
+      procedure Click (Needle : String) is
+         G : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+V, Item_Of (Needle)).Geometry;
+      begin
+         On_Mouse_Down (Win, G.X + 3.0, G.Y + 10.0, Adi.Core.Left_Button, 1);
+         On_Mouse_Up (Win, G.X + 3.0, G.Y + 10.0, Adi.Core.Left_Button);
+         Render (Win);
+      end Click;
+
+      function Shown (Needle : String) return Boolean is (Item_Of (Needle) > 0);
+
+      function Red (Needle : String) return Boolean is
+         C : constant Color_Value :=
+           Ref (Adi.Widget.Get_Item (+V, Item_Of (Needle)).Computed_Style).Color;
+      begin
+         return C.Kind = RGB and then C.R = 255;
+      end Red;
+
+      --  The boxes drawn with an outline.
+      function Outlines return Natural is
+         N : Natural := 0;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+V) loop
+            if Adi.Widget.Get_Item (+V, I).Kind = Adi.Widget.Panel_Item
+              and then Ref (Adi.Widget.Get_Item (+V, I).Computed_Style).Outline_Style = Outline_Solid
+            then
+               N := N + 1;
+            end if;
+         end loop;
+         return N;
+      end Outlines;
+
+      function Offset return Adi.Core.Pixel_Type is (Adi.Widget.Get_Scroll_Offset_Y (+V));
+
+      Rules  : constant String :=
+        "<style>a:focus { color: rgb(255, 0, 0) } a:focus-visible { outline: 2px solid }"
+        & " p:focus-within { color: rgb(255, 0, 0) }</style>";
+      Passes : T.Layout_Pass_Counter;
+   begin
+      Section ("links and summaries by keyboard");
+      Ada.Environment_Variables.Set ("SDL_VIDEODRIVER", "dummy");
+      Assert (Boolean (Adi.SDL.SDL_Init (Adi.SDL.SDL_INIT_VIDEO)), "the dummy driver starts");
+      Adi.Widget.Set_Part_Style
+        (+V, Adi.Widget.Main_Part,
+         Adi.Widget_Styles.From
+           (Style_Rules'(Overflow_Y => Set (Overflow_Auto), Height => Set (Size (Px (100.0))),
+                         others => <>)).Build);
+      HV.Connect_Link_Click (V, On_Link'Unrestricted_Access);
+      Adi.Widget.Add_Child (Root, Before);
+      Adi.Widget.Add_Child (Root, +V);
+      Adi.Widget.Add_Child (Root, After);
+      Set_Root (Win, Root);
+
+      Show ("<p><a href='one'><b>o</b>ne</a> <a>none</a> <a href='skip' tabindex='-1'>skip</a>"
+            & " <a href='two'>two</a></p><details><summary>sum</summary><a href='in'>in</a></details>"
+            & "<p><a href='hid' style='visibility: hidden'>hid</a>"
+            & " <a href='clear' style='opacity: 0'>clear</a>"
+            & " <a href='first' tabindex='1'>first</a></p>"
+            & "<details><a href='made'>made</a></details>");
+      Set_Focus (Win, Before);
+      Tab;
+      Assert (Get_Focus_Handle (Win) = +V, "Tab enters the view");
+      At_Link ("first", "at the lowest positive tabindex");
+      Tab;
+      At_Link ("one", "then the first link");
+      Tab;
+      At_Link ("two", "an a without href or with a negative tabindex passed over");
+      Tab;
+      Key (SDL_SCANCODE_RETURN);
+      Assert (Shown ("in"), "Enter opens a summary's details");
+      Key (SDL_SCANCODE_RETURN, Repeat => True);
+      Assert (Shown ("in"), "held down, once");
+      Tab;
+      At_Link ("in", "whose links come next");
+      Back;
+      Key (SDL_SCANCODE_SPACE);
+      Assert (not Shown ("in"), "Space closes it");
+      Tab;
+      At_Link ("clear", "a transparent link takes the focus, a hidden one does not");
+      Tab;
+      Key (SDL_SCANCODE_SPACE);
+      Assert (Shown ("made"), "a summary the page does not write is one too");
+      Key (SDL_SCANCODE_SPACE);
+      Tab;
+      Assert (Get_Focus_Handle (Win) = After, "past the last, the next widget");
+      Back;
+      Assert (Get_Focus_Handle (Win) = +V, "Shift+Tab enters the view");
+      Key (SDL_SCANCODE_SPACE);
+      Assert (Shown ("made"), "at the last");
+      Key (SDL_SCANCODE_SPACE);
+      for Step in 1 .. 4 loop
+         Back;
+      end loop;
+      At_Link ("one", "and goes back through them");
+      Back;
+      At_Link ("first", "to the first");
+      Back;
+      Assert (Get_Focus_Handle (Win) = Before, "and out before it");
+
+      Show ("<p><a href='one'>one</a> <a href='two'>two</a> mid <a href='three'>three</a></p>"
+            & "<div style='height: 400px'></div><h1 id='far'>far</h1><a href='four' id='four'>four</a>"
+            & "<div style='height: 400px'></div>");
+      Click ("mid");
+      Tab;
+      At_Link ("three", "Tab goes on from a click");
+      Click ("mid");
+      Back;
+      At_Link ("two", "either way");
+      At_Link ("two", "and stays there");
+      Click ("one");
+      Tab;
+      At_Link ("two", "from a link clicked too");
+      Followed := Null_Unbounded_String;
+      Key (SDL_SCANCODE_SPACE);
+      Assert (Offset > 0.0 and then Length (Followed) = 0, "Space on a link scrolls");
+      Assert (HV.Scroll_To_Id (V, ""), "to the top");
+      Tab;
+      Assert (Offset = 0.0, "a link in view is not scrolled to");
+      for Step in 1 .. 3 loop
+         Tab;
+      end loop;
+      declare
+         G : constant Adi.Core.Rectangle :=
+           Adi.Widget.Get_Item (+V, Item_Of ("four")).Geometry;
+         Area : constant Adi.Core.Rectangle := Adi.Widget.Get_Geometry (+V);
+      begin
+         Assert (Offset > 300.0 and then G.Y >= Area.Y and then G.Y + G.Height <= Area.Y + Area.Height,
+                 "one below is scrolled into view:" & Offset'Image);
+      end;
+      Assert (HV.Scroll_To_Id (V, "far"), "a jump");
+      Render (Win);
+      At_Link ("", "takes the focus from a link");
+      Tab;
+      At_Link ("four", "and Tab goes on from there");
+      Assert (HV.Scroll_To_Id (V, "") and then HV.Scroll_To_Id (V, "four"), "a jump to a link");
+      Render (Win);
+      At_Link ("four", "focuses it");
+
+      HV.Set_Selectable (V, False);
+      Click ("four");
+      Back;
+      At_Link ("three", "a view not selectable has its links focused");
+      HV.Set_Selectable (V, True);
+
+      Show ("<p>in <a href='one'>one</a></p><p>out <a href='two'>two</a></p>");
+      Passes := T.Layout_Pass_Count (V);
+      Click ("one");
+      Tab;
+      Tab;
+      Back;
+      Assert (T.Layout_Pass_Count (V) = Passes, "a sheet without :focus is laid out no more");
+
+      Show (Rules & "<p>in <a href='one'>one</a></p><p>out <a href='two'>two</a></p>");
+      Click ("one");
+      Assert (Red ("one") and then Red ("in") and then not Red ("two") and then not Red ("out"),
+              ":focus and :focus-within match a link clicked");
+      Assert (Outlines = 0, ":focus-visible does not");
+      Tab;
+      Assert (Red ("two") and then Red ("out") and then not Red ("one") and then Outlines = 1,
+              "it does one Tab reached, drawing its outline");
+      Set_Focus (Win, After);
+      Render (Win);
+      Assert (not Red ("two") and then Outlines = 0, "none while the view has not the focus");
+      Set_Focus (Win, +V);
+      HV.Set_Content_Scale (V, 1.5);
+      Render (Win);
+      Assert (Red ("two") and then Outlines = 1, "again once it has, laid out at another scale");
+      At_Link ("two", "still focused");
+      Show (Rules & "<p>in <a href='one'>one</a></p><p>out <a href='two'>two</a></p>");
+      Assert (not Red ("two") and then not Red ("one"), "a new document has none");
+      At_Link ("", "to follow");
+      Tab;
+      At_Link ("one", "and starts from its first");
+
+      declare
+         G : constant Adi.Core.Rectangle := Adi.Widget.Get_Item (+V, Item_Of ("two")).Geometry;
+      begin
+         HV.Set_HTML (V, "<p>short</p>");
+         On_Mouse_Down (Win, G.X + 3.0, G.Y + 10.0, Adi.Core.Left_Button, 1);
+         On_Mouse_Up (Win, G.X + 3.0, G.Y + 10.0, Adi.Core.Left_Button);
+      end;
+      Render (Win);
+      Tab;
+      Assert (Get_Focus_Handle (Win) = After,
+              "a link pressed as another document is set focuses nothing in it");
+
+      Show ("<p><a href='one' style='visibility: hidden'>one<b style='visibility: visible'>b</b></a>"
+            & " <a href='two'><b style='visibility: hidden'>two</b>c</a></p>");
+      Set_Focus (Win, Before);
+      Tab;
+      At_Link ("two", "a hidden link is passed over though a child shows, not a shown one");
+
+      for What in Replaced .. Cleared loop
+         Show ("<p><a href='one'>one</a> <a href='two'>two</a></p>");
+         Set_Focus (Win, Before);
+         Tab;
+         Then_It := What;
+         At_Link ("one", "a link whose callback leaves the document " & What'Image);
+         Then_It := Nothing;
+         Assert (HV.Last_Failure (V).Stage = HV.No_Failure, "without a failure");
+         At_Link ("", "with nothing focused");
+         Tab;
+         At_Link ((if What = Replaced then "new" else ""), "and Tab at its first link, if any");
+      end loop;
+
+      Show ("<p><a href='one'>one</a> <a href='two'>two</a></p>");
+      Set_Focus (Win, Before);
+      Tab;
+      Adi.Widget.Set_Visible (+V, False);
+      Tab;
+      Assert (Get_Focus_Handle (Win) = Before,
+              "Tab leaves a view hidden since the last frame, as any widget, for the first");
+      Adi.Widget.Set_Visible (+V, True);
+      Render (Win);
+
+      Adi.Widget.Set_Visible (Before, False);
+      Adi.Widget.Set_Visible (After, False);
+      Show ("<p><a href='one'>one</a> <a href='two'>two</a></p>");
+      Tab;
+      Tab;
+      Tab;
+      At_Link ("one", "past the last of the only widget, its first");
+      Back;
+      At_Link ("two", "and round the other way");
+      Destroy (Win);
+   end Test_Keyboard_Focus;
+
 begin
    Start_Suite ("Html View Details Test");
    --  Made before Start_Suite set the tests' policy.
@@ -408,5 +719,7 @@ begin
    begin
       Adi.Widget.Destroy (Handle);
    end;
+   Test_Keyboard_Focus;
+
    Finish;
 end Html_View_Details_Test;

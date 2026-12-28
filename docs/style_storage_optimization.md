@@ -306,7 +306,7 @@ document's arena in `Parse_HTML`, `Sheets.Load_Sheets`,
 when a build meets a viewport they were not answered for, their
 `calc()` expressions found where the first answer interned them), which
 every reading, styling, layout and query of a document passes through; what runs outside them (hit testing, hover,
-`Follow_Pointer`, emission, drawing, `Statistics`, MCP) reads and
+`Follow_States`, emission, drawing, `Statistics`, MCP) reads and
 interns nothing. One on `Global_Values` (`Outside`) is held around what
 is global by design: a tag's default slots, made the first time any
 document asks and kept for all; the widget's own part styles read

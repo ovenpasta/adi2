@@ -448,9 +448,13 @@ package body Adi.HTML_Selectors is
                Into.Pseudos (First_Child) := True;
             elsif Name = "last-child" then
                Into.Pseudos (Last_Child) := True;
-            elsif Name in "focus" | "focus-visible" | "focus-within" | "target"
-                        | "indeterminate" | "placeholder-shown" | "popover-open"
-            then
+            elsif Name = "focus" then
+               Into.Pseudos (Focus) := True;
+            elsif Name = "focus-visible" then
+               Into.Pseudos (Focus_Visible) := True;
+            elsif Name = "focus-within" then
+               Into.Pseudos (Focus_Within) := True;
+            elsif Name in "target" | "indeterminate" | "placeholder-shown" | "popover-open" then
                Into.Pseudos (Never) := True;
             elsif Name = "disabled" then
                Into.Pseudos (Disabled) := True;
@@ -737,8 +741,15 @@ package body Adi.HTML_Selectors is
       end loop;
    end Each_Ancestor_Name;
 
-   function Is_Dynamic (S : Selector) return Boolean is
-     (for some C of S.Parts => C.Pseudos (Hover) or else C.Pseudos (Active));
+   State_Pseudo : constant array (Dynamic_State) of Pseudo_Class :=
+     [Hovered         => Hover,
+      Activated       => Active,
+      Focused         => Focus,
+      Focused_Visibly => Focus_Visible,
+      Focused_Within  => Focus_Within];
+
+   function Is_Dynamic (S : Selector; State : Dynamic_State) return Boolean is
+     (for some C of S.Parts => C.Pseudos (State_Pseudo (State)));
 
    --------------
    -- Matching --
@@ -975,8 +986,8 @@ package body Adi.HTML_Selectors is
          end loop;
       end if;
 
-      if (C.Pseudos (Hover) and then not D.In_State (E, Hovered))
-        or else (C.Pseudos (Active) and then not D.In_State (E, Activated))
+      if (for some State in Dynamic_State =>
+            C.Pseudos (State_Pseudo (State)) and then not D.In_State (E, State))
         or else C.Pseudos (Visited)
         or else (C.Pseudos (First_Child) and then D.Previous_Sibling_Of (E) /= 0)
         or else (C.Pseudos (Last_Child) and then D.Next_Sibling_Of (E) /= 0)

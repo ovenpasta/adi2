@@ -101,6 +101,7 @@ LIBRARY_UNITS = [
     "adi-line_breaks.adb",
     "adi-layout_util.adb",
     "adi-grid_placement.adb",
+    "adi-grid_lines.adb",
     "adi-bidi-algorithm.adb",
 ]
 

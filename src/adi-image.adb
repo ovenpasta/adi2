@@ -546,11 +546,14 @@ package body Adi.Image is
         others   => <>));
 
    function Build_Raster
-     (Img : Image'Class; Renderer : SDL_Renderer_Ptr) return SDL_Texture_Ptr
+     (Img    : Image'Class;
+      Device : Adi.Render_Device.Device_Access) return SDL_Texture_Ptr
    is
-      Texture : SDL_Texture_Ptr;
+      Texture : constant SDL_Texture_Ptr := Adi.Render_Device.SDL.To_SDL
+        (Adi.Render_Device.SDL.Create_From_Surface
+           (Adi.Render_Device.SDL.Renderer_Device'Class (Device.all),
+            Img.Surface));
    begin
-      Texture := SDL_CreateTextureFromSurface (Renderer, Img.Surface);
       if Texture = null then
          return null;
       end if;
@@ -672,7 +675,7 @@ package body Adi.Image is
               (if Is_SVG
                then Build_SVG
                       (Img, Adi.Render.Get_Device (Ctx), Target_W, Target_H)
-               else Build_Raster (Img, Renderer));
+               else Build_Raster (Img, Adi.Render.Get_Device (Ctx)));
             Took    : constant Adi.Clock.Time_Span := Adi.Clock.Now - Started;
 
             W : constant Positive :=

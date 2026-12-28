@@ -200,6 +200,41 @@ procedure Render_Driver_Test is
         (Pair, All_Of_It, From => (1.0, 0.0, 1.0, 1.0), Mode => Replace);
       Assert (Pixel (2, 8) = (255, 255, 0, 0), "part of a texture is drawn");
 
+      --  SDL 3.4's software renderer lost a static texture's pixels so.
+      declare
+         Tile : constant array (1 .. 64) of Unsigned_32 :=
+           [others => 16#FF00_FF00#];
+         From : constant SDL_Surface_Ptr := SDL_Surface_Ptr
+           (SDL_CreateSurface
+              (8, 8, Adi.SDL.Pixelformat.SDL_PIXELFORMAT_ABGR8888));
+         None : constant SDL_Surface_Ptr := SDL_Surface_Ptr
+           (SDL_CreateSurface
+              (0, 8, Adi.SDL.Pixelformat.SDL_PIXELFORMAT_ABGR8888));
+         Rows : array (1 .. 64) of Unsigned_32
+           with Import, Address => From.pixels;
+         Kept : array (1 .. 2) of Texture;
+      begin
+         Rows := [others => 16#FF00_FF00#];
+         Assert (D.Create_From_Surface (None) = No_Texture,
+                 "an empty surface gives no texture");
+         SDL_DestroySurface (None);
+         Kept := [D.Create_Texture (Tile'Address, 8, 8, 32),
+                  D.Create_From_Surface (From)];
+         SDL_DestroySurface (From);
+         for T of Kept loop
+            D.Fill_Rectangles ([All_Of_It], Black, Replace);
+            D.Draw_Texture (T, (0.0, 0.0, 8.0, 8.0));
+            Assert (D.Set_Clip ((0, 0, 6, 16)), "a clip");
+            D.Draw_Texture (T, (0.0, 0.0, 12.0, 12.0));
+            Assert (D.Clear_Clip, "and none");
+            D.Fill_Rectangles ([All_Of_It], Black, Replace);
+            D.Draw_Texture (T, All_Of_It);
+            Assert (Pixel (8, 8) = (255, 0, 255, 0),
+                    "a texture drawn scaled across the clip is drawn again");
+            D.Destroy_Texture (T);
+         end loop;
+      end;
+
       D.Destroy_Texture (Veil);
       D.Destroy_Texture (Pair);
       Assert (Pair = No_Texture, "a destroyed texture is none");

@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.SDL.Render;
+with Adi.SDL.Surface;
 
 --  The driver over an SDL_Renderer, whichever backend SDL gave it.
 package Adi.Render_Device.SDL is
@@ -20,6 +21,12 @@ package Adi.Render_Device.SDL is
    --  The same texture, for code that holds SDL's own.
    function To_Texture (Item : Adi.SDL.Render.SDL_Texture_Ptr) return Texture;
    function To_SDL (Item : Texture) return Adi.SDL.Render.SDL_Texture_Ptr;
+
+   --  A texture of Surface, whatever its pixel format. No_Texture on
+   --  failure.
+   function Create_From_Surface
+     (Self    : in out Renderer_Device'Class;
+      Surface : not null Adi.SDL.Surface.SDL_Surface_Ptr) return Texture;
 
    overriding function Capability (Self : Renderer_Device) return Capabilities;
 

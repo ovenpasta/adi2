@@ -97,6 +97,11 @@ package Adi.SDL.Surface is
         Convention => C,
         External_Name => "SDL_BlitSurface";
 
+   function SDL_SurfaceHasColorKey (Surface : SDL_Surface_Ptr) return C_bool
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_SurfaceHasColorKey";
+
    --  A copy of Surface in Format, null on failure.
    function SDL_ConvertSurface
      (Surface : SDL_Surface_Ptr;

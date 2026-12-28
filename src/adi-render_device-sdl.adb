@@ -72,6 +72,15 @@ package body Adi.Render_Device.SDL is
    -- Textures --
    --------------
 
+   --  From 3.4.0 to 3.4.22 SDL's software renderer packs a static texture
+   --  with alpha, and loses its pixels when one drawn at its own size is
+   --  then drawn scaled across the clip's edge: it vanishes, or crashes as
+   --  triangles. A streaming one is never packed. Can go when no SDL from
+   --  3.4.0 to 3.4.22 is supported.
+   function Lasting (Self : Renderer_Device'Class) return SDL_TextureAccess is
+     (if Self.Can.Truncates then SDL_TEXTUREACCESS_STREAMING
+      else SDL_TEXTUREACCESS_STATIC);
+
    overriding function Create_Texture
      (Self          : in out Renderer_Device;
       Pixels        : System.Address;
@@ -81,7 +90,7 @@ package body Adi.Render_Device.SDL is
    is
       Result : constant SDL_Texture_Ptr := SDL_CreateTexture
         (Self.Renderer, Adi.SDL.Pixelformat.SDL_PIXELFORMAT_ARGB8888,
-         SDL_TEXTUREACCESS_STATIC, int (Width), int (Height));
+         Lasting (Self), int (Width), int (Height));
       Unused : Adi.SDL.C_bool;
    begin
       if Result = null then
@@ -94,6 +103,52 @@ package body Adi.Render_Device.SDL is
       Unused := SDL_SetTextureScaleMode (Result, To_Scale (Scaling));
       return To_Texture (Result);
    end Create_Texture;
+
+   function Create_From_Surface
+     (Self    : in out Renderer_Device'Class;
+      Surface : not null Adi.SDL.Surface.SDL_Surface_Ptr) return Texture
+   is
+      use Adi.SDL.Pixelformat;
+      use Adi.SDL.Surface;
+      use type System.Address;
+
+      --  What the software renderer packs.
+      function Packed (Format : SDL_PixelFormat) return Boolean is
+        (Lasting (Self) = SDL_TEXTUREACCESS_STREAMING
+         and then Format in
+           SDL_PIXELFORMAT_ARGB8888 | SDL_PIXELFORMAT_RGBA8888
+           | SDL_PIXELFORMAT_ABGR8888 | SDL_PIXELFORMAT_BGRA8888);
+
+      function Of_Pixels (S : SDL_Surface_Ptr) return Texture is
+        (Self.Create_Texture
+           (S.pixels, Positive (S.w), Positive (S.h), Positive (S.pitch)));
+
+      Result : Texture := No_Texture;
+      Copy   : SDL_Surface_Ptr;
+   begin
+      --  One empty, or whose pixels SDL holds packed, is SDL's to read.
+      if not Packed (Surface.format) or else Surface.w <= 0 or else Surface.h <= 0
+        or else Surface.pixels = System.Null_Address
+      then
+         Result :=
+           To_Texture (SDL_CreateTextureFromSurface (Self.Renderer, Surface));
+         --  SDL gives a colour key or a palette's clear colours alpha.
+         if Result = No_Texture or else not Packed (To_SDL (Result).Format) then
+            return Result;
+         end if;
+         Self.Destroy_Texture (Result);
+      elsif Surface.format = SDL_PIXELFORMAT_ARGB8888
+        and then not Boolean (SDL_SurfaceHasColorKey (Surface))
+      then
+         return Of_Pixels (Surface);
+      end if;
+      Copy := SDL_ConvertSurface (Surface, SDL_PIXELFORMAT_ARGB8888);
+      if Copy /= null then
+         Result := Of_Pixels (Copy);
+         SDL_DestroySurface (Copy);
+      end if;
+      return Result;
+   end Create_From_Surface;
 
    overriding procedure Destroy_Texture
      (Self : in out Renderer_Device; Item : in out Texture) is

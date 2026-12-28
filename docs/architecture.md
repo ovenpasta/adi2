@@ -72,7 +72,7 @@
 - Budget and residency are reachable from a window via `Set_Texture_Budget` and `Get_Texture_Stats`, which reports per-kind active/idle/retired bytes; compare `idle_bytes` against the budget, not total residency
 
 **Adi.Render_Device** (`adi-render_device.ads`): What draws a window's pixels.
-- `Device`: a limited interface of textures, triangles, textured and filled rectangles, and the clip. Each draw names its blend; a device keeps no drawing state but clip and target
+- `Device`: a limited interface of textures, triangles, textured and filled rectangles, and the clip. Each draw names its blend; a device keeps no drawing state but the clip
 - `Adi.Render_Device.SDL.Renderer_Device`: the driver over an `SDL_Renderer`, and where what one SDL backend needs is kept (the software renderer's triangles). `Capability` says what drawing code may ask about a driver
 - A `Render_Context` owns its device (`Get_Device`); widgets draw through it. Text (SDL_ttf's renderer engine), `Texture_View` and the window's own calls still use `Get_Renderer`
 

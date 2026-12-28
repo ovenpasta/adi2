@@ -132,6 +132,10 @@ private package Adi.Widget.Html_View.Lines is
    --  one level.
    procedure Reserve_Box_Slots (C : in out Layout_Context; Level : Integer := -1);
 
+   --  The boxes open with no fragment on this line yet start one here,
+   --  before the start edges of one inside them.
+   procedure Start_Boxes (C : in out Layout_Context);
+
    --  Content at Run_X starts the fragment of every open box that has
    --  none on this line yet; on a reordered line, at Level.
    procedure Note_Run (C : in out Layout_Context; Run_X : Pixel_Type; Level : Integer := -1);
@@ -145,9 +149,8 @@ private package Adi.Widget.Html_View.Lines is
 
    function Wrap_Allowed (Style : Resolved_Style) return Boolean;
 
-   --  Space_Break: Text starts with a space a line may break at,
-   --  whether or not Style lets Text itself wrap. Source: where Text
-   --  past its first Lead bytes, spaces the run puts before it, starts
+   --  Text on the line as it is, whether it fits or not. Source: where
+   --  Text past its first Lead bytes, spaces the run puts before it, starts
    --  in the text node being laid out (Bidi_Source); 0 when it is not
    --  from it. On a reordered line a run takes its characters' levels:
    --  the node's, the pending space's for the Lead bytes and for a
@@ -158,7 +161,6 @@ private package Adi.Widget.Html_View.Lines is
       Text        : String;
       Href        : String;
       Style       : Resolved_Style;
-      Space_Break : Boolean := False;
       Source      : Natural := 0;
       Lead        : Natural := 0;
       Advance     : Pixel_Type := 0.0);

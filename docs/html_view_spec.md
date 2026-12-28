@@ -365,7 +365,7 @@ Package: `Adi.Widget.Html_View`
 ### Inline Boxes
 - An inline element's horizontal margin, border and padding take room on the line before and after its content.
 - A background or border draws a box on each line's fragment of the element: as tall as its font plus vertical padding and border, around its text, overlapping the lines around it; its padding and border do not change the line's height. Side edges and corner rounding are on the first and last fragments only.
-- A space before the element is outside its box. When the element's first word wraps, its start edge goes with it.
+- A space before the element is outside its box. When the element's first word wraps, its start edge goes with it, unless the line breaks at a space inside the element, which leaves the edge behind.
 - Inside a link, an inline element's padding and border are in the link's hit area, drawn or not; a block's whole box is, the link's own when it is one.
 - A block inside an inline element splits it: the block's lines are not in the box, and the box's start and end edges sit on lines of their own before and after the block, as in CSS. An unknown tag is inline, so a box style on one wrapping blocks does this.
 - While a flex or grid item, a float, an absolutely positioned box or a table cell is measured for its min- or max-content width, percentage sizes count as `auto` and `auto` margins as zero; a block with a fixed width counts at that width, capped by `max-width`; one of `auto` width counts as its content, at least its `min-width` and at most its `max-width`, content reaching past it not counted (CSS Sizing 3 5.2).
@@ -445,12 +445,14 @@ The renderer implements CSS-style vertical margin collapsing:
 - Wrapping opportunities:
   - At collapsible whitespace boundaries.
   - Between CJK ideographs, kana and hangul (`Adi.Line_Breaks`), never before closing punctuation (`、。，）」` and the like), small kana or `ー`, nor after opening punctuation; a word holding them is cut at the last break that fits its line.
-  - Between runs with different styles.
+  - Not at an element's edge as such: there a line breaks where it would between the same characters in one run, if the text on either side wraps or the element holding both does.
   - At a `wbr`, whatever its white space, as browsers do.
   - `overflow-wrap: break-word` and `anywhere`, where the white space wraps: a run that fits no line is cut after the last letter that fits (CSS Text 3, 5.5), once the opportunities before it are used, a letter being `Adi.UTF8.Letter_At`'s, and before text that does not wrap; the last letters leave room for the end edges of the boxes ending there. `anywhere` counts in a min-content width, `break-word` does not. `word-break: break-word` is read as `overflow-wrap: anywhere`, its other values are not read: `normal` does not undo it, and a later `overflow-wrap` replaces it.
   - `white-space: pre-wrap` text after its spaces, which hang at the line's end (CSS Text 3, 4.1.3): no part of the width the line is aligned by, though an inline background covers them. Before a newline or the block's end only those past the line's room do. `pre` itself is `white-space: pre`. Preserved tabs reach the next multiple of eight spaces of the block's font from its edge, and hang too.
   - Around atomic inline objects (`img`, `svg`, elements of an atomic inline display, `code` chunks when split is allowed by text wrapping): before and after each, where the white space of the element holding it wraps, unless the character beside it is of UAX #14 class GL, WJ or ZWJ other than U+00A0, a no-break space beside it still allowing one (CSS Text 3, 5.1).
-- A line breaks at an opportunity unless the word after it fits together with all that is glued to it up to the next one (CSS Text 3, section 5): `nowrap` text, inline elements and generated content with no space between them, and their edges; content out of flow is passed over. What fits no line still starts one there. Content reaching past its line's end by less than a sixty-fourth of a pixel, the rounding of a width measured from another origin as shrink-to-fit widths are, fits.
+- A line breaks at an opportunity unless the word after it fits together with all that is glued to it up to the next one (CSS Text 3, section 5): `nowrap` text, inline elements and generated content with no space between them, and their edges, whatever white space wraps; content out of flow is passed over. What fits no line still starts one there. Content reaching past its line's end by less than a sixty-fourth of a pixel, the rounding of a width measured from another origin as shrink-to-fit widths are, fits.
+- A collapsible space the line breaks at, or ends with, takes no room: it is not aligned, and no background or link covers it (CSS Text 3, 4.1.2). Its item stays, without width, for the text copied.
+- A line whose first content does not fit beside a float, with what is glued to it, goes below the float; in a block that does not wrap (`nowrap`, `pre`) it stays and overflows, as in Chromium.
 - `br` always terminates current line and starts next line.
 
 ### Whitespace Normalization

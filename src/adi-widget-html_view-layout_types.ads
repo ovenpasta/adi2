@@ -192,9 +192,10 @@ private package Adi.Widget.Html_View.Layout_Types is
      (Index_Type => Positive, Element_Type => Pending_Marker);
 
    --  An inline element with a box: one that draws a background or a
-   --  border, or a link's padded or bordered element, whose box is in
-   --  the link's hit area. Its line fragments sit on the baseline, as
-   --  tall as its font (Line) with its vertical padding and border.
+   --  border or has edges at its sides, or a link's padded or bordered
+   --  element, whose box is in the link's hit area. Its line fragments
+   --  sit on the baseline, as tall as its font (Line) with its vertical
+   --  padding and border.
    type Inline_Box is record
       Style   : Resolved_Style;
       Drawn   : Boolean := True;
@@ -244,6 +245,10 @@ private package Adi.Widget.Html_View.Layout_Types is
       Line_Box    : Natural := 0;
       Slot_Level  : Integer := -1;
    end record;
+
+   --  A box's fragments are drawn, or answer clicks.
+   function Shows (B : Inline_Box) return Boolean is
+     (B.Drawn or else B.Toggles or else Length (B.Href) > 0);
 
    package Inline_Box_Vectors is new Ada.Containers.Vectors
      (Index_Type => Positive, Element_Type => Inline_Box);
@@ -506,6 +511,9 @@ private package Adi.Widget.Html_View.Layout_Types is
       --  ahead of an inline box, or a wbr: the next content may start a
       --  line.
       Break_Next     : Boolean := False;
+      --  Its last content is where lines wrap, or an element that ended
+      --  after it is: a line may break there, where the text does.
+      Wraps_After    : Boolean := False;
 
       --  The floats of the block formatting context being laid out.
       Floats         : Adi.HTML_Floats.Float_Area;

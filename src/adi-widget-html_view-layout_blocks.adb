@@ -51,7 +51,8 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       Element     : Natural := 0)
      with No_Inline;
 
-   procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends)
+   --  Wraps: lines wrap in what holds it.
+   procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends; Wraps : Boolean)
      with No_Inline;
 
    --  The elements noted since the last item, with nothing in them, are
@@ -322,11 +323,9 @@ package body Adi.Widget.Html_View.Layout_Blocks is
         or else Padding.Left > 0.0 or else Padding.Right > 0.0;
       Linked  : constant Boolean :=
         Link'Length > 0 and then (Border /= Zero_Edges or else Padding /= Zero_Edges);
-      --  On reordered lines its side edges move with its content, so it
-      --  is a box whenever it has any.
+      --  Its side edges move with its content.
       Boxed   : constant Boolean :=
-        Drawn or else Toggle /= 0 or else Linked
-        or else (Flow.Bidi_Block and then Offsets);
+        Drawn or else Toggle /= 0 or else Linked or else Offsets;
       Line    : constant Line_Metrics := Line_Of (C, Style);
       --  The line is laid out from its start and mirrored when rtl, so
       --  the start edges are the right ones there: once mirrored they
@@ -342,9 +341,14 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                Padding_End => (if RTL then Padding.Left else Padding.Right),
                Outer       => Flow.Open_Inlines,
                others      => <>);
-      if Drawn or else Offsets then
+      if Boxed then
          --  A space before the element is outside its box.
          Write_Space (C, Outer_Link);
+         if Offsets then
+            --  They make a line without content too (CSS 2.1 9.4.2).
+            Flush_Pending_Margin (C);
+            Start_Boxes (C);
+         end if;
          X := X + Margin_Start;
       end if;
       if Element /= 0 then
@@ -392,7 +396,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
       end if;
    end Open_Inline;
 
-   procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends) is
+   procedure Close_Inline (C : in out Layout_Context; Ends : Inline_Ends; Wraps : Boolean) is
       Result : Document_Layout renames C.Result.all;
       Flow : Flow_State renames C.Flow;
       X : Pixel_Type renames C.Flow.X;
@@ -450,7 +454,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
                if B.Slot > 0 and then B.Slot = Natural (Result.Items.Last_Index) then
                   Drop_Last_Item (C);
                end if;
-            elsif B.Frag_X >= 0.0 then
+            elsif B.Frag_X >= 0.0 and then Shows (B) then
                Flow.Line_Fragments.Append
                  (Box_Fragment'(Box => B, Slot => B.Slot, X1 => B.Frag_X, X2 => X,
                                 Has_Left => B.First, Has_Right => True));
@@ -458,6 +462,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end;
       end if;
       X := X + Ends.Margin_End;
+      Flow.Wraps_After := Flow.Wraps_After or else Wraps;
       Settle_Targets (C);
    end Close_Inline;
 
@@ -1903,7 +1908,7 @@ package body Adi.Widget.Html_View.Layout_Blocks is
          end if;
       end loop;
       Mark_Isolate (C, Element, Closing => True);
-      Close_Inline (C, Ends);
+      Close_Inline (C, Ends, Wraps => Wrap_Allowed (Outer_Style));
    end Layout_Inline_Element;
 
    procedure Layout_Node

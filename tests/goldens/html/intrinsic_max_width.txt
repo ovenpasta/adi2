@@ -11,8 +11,8 @@
 10: TEXT_ITEM TEXT_PART z=1 [52.00,1.00 28.00x22.00] override wrap=FALSE off=0.00,0.00 text=" the"
 11: TEXT_ITEM TEXT_PART z=1 [80.00,1.00 37.00x22.00] override wrap=FALSE off=0.00,0.00 text=" item"
 12: PANEL_ITEM ANY_PART z=0 [0.00,24.00 640.00x72.00] override
-13: PANEL_ITEM ANY_PART z=0 [0.00,24.00 447.00x72.00] override
-14: PANEL_ITEM ANY_PART z=0 [0.00,24.00 447.00x72.00] override
+13: PANEL_ITEM ANY_PART z=0 [0.00,24.00 448.00x72.00] override
+14: PANEL_ITEM ANY_PART z=0 [0.00,24.00 448.00x72.00] override
 15: TEXT_ITEM TEXT_PART z=1 [0.00,25.00 11.00x22.00] override wrap=FALSE off=0.00,0.00 text="A"
 16: TEXT_ITEM TEXT_PART z=1 [11.00,25.00 82.00x22.00] override wrap=FALSE off=0.00,0.00 text=" paragraph"
 17: TEXT_ITEM TEXT_PART z=1 [93.00,25.00 52.00x22.00] override wrap=FALSE off=0.00,0.00 text=" longer"

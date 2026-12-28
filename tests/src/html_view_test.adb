@@ -5990,6 +5990,66 @@ procedure Html_View_Test is
                     "break-word its whole word:" & Kind'Image & Red'Image);
          end;
       end loop;
+
+      Put_Line ("Test: line breaks at an element's edges");
+      declare
+         Pad   : constant String := Integer'Image (Integer (Unit)) & "px";
+         Plain : constant String := "<b style='font-weight: normal'>";
+         Held  : constant String := "<span style='white-space: nowrap'>";
+         Float : constant String := "<div style='float: left; height: 30px; " & Wide (4) & "'></div>";
+
+         function First_Text return Adi.Widget.Item is (Line_Item (W, Find_Text_Item_Index (W, "aa")));
+      begin
+         Expect (Para ("", "aaa" & Plain & "aaa</b>"), "aaaaaa", "none between letters");
+         Expect (Para ("", "a aa" & Plain & "aaa</b>", "white-space: pre-wrap"), "a |aaaaa",
+                 "pre-wrap looks past the edge");
+         Expect (Para ("", "a aa" & Plain & "aaa</b>", "white-space: pre-line"), "a|aaaaa",
+                 "as does pre-line");
+         Expect ("<p style='width: 1px'>" & Held & Zhong & Zhong & "</span>" & Held & Zhong & Zhong
+                 & "</span></p>", Zhong & Zhong & "|" & Zhong & Zhong,
+                 "the parent's between two that do not wrap");
+         Expect ("<ul style='padding: 0; list-style-type: ""-""; " & Wide (4) & "'><li>" & Run & "</li></ul>",
+                 "-" & Run, "none after an outside marker");
+
+         Load (Para ("", Zhong & Zhong & " <span style='padding-left:" & Pad & "'>aa</span>"));
+         Assert (abs (First_Text.Geometry.X - Unit) < 1.5,
+                 "the start edge goes with the first word:" & First_Text.Geometry.X'Image);
+
+         Load (Para ("", "aa <a href='x'>aaa</a>", "text-align: right"));
+         Assert (abs (First_Text.Geometry.X - 2.5 * Unit) < 1.5,
+                 "the space the line breaks at is not aligned:" & First_Text.Geometry.X'Image);
+
+         Load ("<table style='width: 1px; border-spacing: 0'><tr><td style='padding: 0;"
+               & " background: rgb(255, 0, 0)'><span style='padding: 0" & Pad & "'>aa</span></table>");
+         Assert (abs (Red - 4.0 * Unit) < 1.5, "a min-content width has the edges:" & Red'Image);
+
+         Load ("<div style='" & Wide (8) & "'>" & Float & Held & "aa aaaa</span></div>");
+         Assert (First_Text.Geometry.Y > 25.0, "nowrap text too wide for a float's side goes below");
+         Load ("<div style='white-space: nowrap; " & Wide (8) & "'>" & Float & "aa aaaa</div>");
+         Assert (First_Text.Geometry.Y < 25.0, "in a block that does not wrap it stays");
+
+         Expect (Para ("", "<span class='a'>aa</span>aaaa"), "aa|aaaa",
+                 "text that is not cut goes below text that may be");
+         Expect (Para ("", "<span class='a' style='white-space: normal'>aa</span> aaaa", "white-space: nowrap"),
+                 "aa|aaaa", "also after a space that does not wrap");
+         Expect (Para ("", "a <b style='white-space: normal'>a</b>aaaa", "white-space: nowrap"),
+                 "a aaaaa", "a space that does not wrap is no place to break");
+         Expect (Para ("", "a<b style='overflow-wrap: normal; white-space: pre-wrap'>a</b>aaaa",
+                       "overflow-wrap: anywhere"),
+                 "aaaa|aa", "a later cut is as good");
+         Load ("<table style='width: 1px; border-spacing: 0'><tr><td class='a' style='padding: 0;"
+               & " background: rgb(255, 0, 0)'>aa" & Plain & "aa</b>aa" & Plain & "a</b></table>");
+         Assert (abs (Red - Unit) < 1.0, "one letter wide across elements:" & Red'Image);
+         Expect ("<div class='a' style='" & Wide (8) & "'>" & Float
+                 & "<b style='font-size: 14px'>b </b>" & Run & "</div>",
+                 "b |aaa|aaaaaaa", "a word is cut beside a float, after an element's space");
+         Load ("<ul style='padding: 0; list-style: ""-"" inside; " & Wide (5) & "'><li>"
+               & "<a href='x' style='padding-left:" & Pad & "'> aaaaa</a></li></ul>");
+         Assert (abs (First_Text.Geometry.X - Unit) < 1.5,
+                 "a start edge does not stay with an inside marker:" & First_Text.Geometry.X'Image);
+         Load ("<span style='background: rgb(255, 0, 0); margin-right: -2px'>aa </span><a></a>");
+         Assert (abs (Red - 2.0 * Unit) < 1.0, "a background keeps all its letters:" & Red'Image);
+      end;
       New_Line;
    end Test_Overflow_Wrap;
 

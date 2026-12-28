@@ -60,7 +60,28 @@ package body Adi.Line_Breaks is
          | 16#3016# | 16#3018# | 16#301A# | 16#301D#
          | 16#FF08# | 16#FF3B# | 16#FF5B# | 16#FF5F# | 16#FF62#);
 
+   --  A hyphen or a dash a line may break after, but not before.
+   subtype Dash is Natural
+     with Static_Predicate => Dash in Character'Pos ('-') | 16#2010# | 16#2012# | 16#2013#;
+
+   --  A line may break between C and After, Before ahead of them, 0 for
+   --  none: UAX #14 classes HY and BA, as browsers tailor them. A sign
+   --  stays with its number, a path with its slash, a quote with the
+   --  dash before it, but a straight one after a hyphen.
+   function Breaks_After_Dash (Before, C, After : Natural) return Boolean is
+     (C in Dash
+      and then After not in Dash | Character'Pos ('/') | Character'Pos ('$')
+                          | 16#AB# | 16#BB# | 16#2018# | 16#201C#
+                          | 16#0300# .. 16#036F# | 16#2060#    --  combining marks, WJ
+      and then (if C /= Character'Pos ('-')
+                then Before /= 0 and then After not in Character'Pos ('"') | Character'Pos (''')
+                elsif After in Character'Pos ('0') .. Character'Pos ('9')
+                then Before in Character'Pos ('0') .. Character'Pos ('9')
+                             | Character'Pos ('A') .. Character'Pos ('Z')
+                             | Character'Pos ('a') .. Character'Pos ('z')));
+
    function Next_Break (Text : String; From : Positive) return Natural is
+      Before          : Natural := 0;
       Code, Next_Code : Natural;
       Last, Next_Last : Positive;
    begin
@@ -70,12 +91,14 @@ package body Adi.Line_Breaks is
       Decode (Text, From, Code, Last);
       while Last < Text'Last loop
          Decode (Text, Last + 1, Next_Code, Next_Last);
-         if (Is_Ideographic (Code) or else Is_Ideographic (Next_Code))
+         if (Is_Ideographic (Code) or else Is_Ideographic (Next_Code)
+             or else Breaks_After_Dash (Before, Code, Next_Code))
            and then not No_Break_Before (Next_Code)
            and then not No_Break_After (Code)
          then
             return Last;
          end if;
+         Before := Code;
          Code := Next_Code;
          Last := Next_Last;
       end loop;
@@ -101,7 +124,7 @@ package body Adi.Line_Breaks is
    end Glues_Atomic;
 
    function Has_Break (Text : String) return Boolean is
-     ((for some C of Text => Character'Pos (C) >= 16#E2#)
+     ((for some C of Text => C = '-' or else Character'Pos (C) >= 16#E2#)
       and then Next_Break (Text, Text'First) /= 0);
 
 end Adi.Line_Breaks;

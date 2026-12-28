@@ -5885,6 +5885,7 @@ procedure Html_View_Test is
       E_Acute : constant String := WW_Encode.Encode (Wide_Wide_String'("é"));
       Zhong : constant String := WW_Encode.Encode (Wide_Wide_String'("中"));
       Alef  : constant String := WW_Encode.Encode (Wide_Wide_String'("א"));
+      Dash  : constant String := WW_Encode.Encode (Wide_Wide_String'("–"));
    begin
       Put_Line ("Test: overflow-wrap");
       Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
@@ -6050,6 +6051,9 @@ procedure Html_View_Test is
          Load ("<span style='background: rgb(255, 0, 0); margin-right: -2px'>aa </span><a></a>");
          Assert (abs (Red - 2.0 * Unit) < 1.0, "a background keeps all its letters:" & Red'Image);
       end;
+
+      Expect (Para ("", "<b>aa" & Dash & "</b>aa"), "aa" & Dash & "|aa",
+              "a line breaks after a dash that ends an element");
       New_Line;
    end Test_Overflow_Wrap;
 
@@ -6235,7 +6239,22 @@ procedure Html_View_Test is
          Inside, Never_Leads : Boolean := True;
          Open  : constant String := [B (16#EF#), B (16#BC#), B (16#88#)];  --  U+FF08
       begin
-         Assert (not Adi.Line_Breaks.Has_Break ("plain-latin"), "Latin has no break without a space");
+         Assert (not Adi.Line_Breaks.Has_Break ("plain"), "Latin letters have no break without a space");
+         Assert (Adi.Line_Breaks.Has_Break ("plain-latin")
+                 and then Adi.Line_Breaks.Next_Break ("plain-latin", 1) = 6, "one after a hyphen");
+         Assert (Adi.Line_Breaks.Next_Break ("2010-01", 1) = 5, "between numbers too");
+         Assert (Adi.Line_Breaks.Next_Break ("a" & B (16#E2#) & B (16#80#) & B (16#93#) & "b", 1) = 4,
+                 "and after an en dash");
+         Assert (not Adi.Line_Breaks.Has_Break ("-5"), "a sign stays with its number");
+         Assert (not Adi.Line_Breaks.Has_Break ("a-,") and then not Adi.Line_Breaks.Has_Break ("a-/b"),
+                 "none before a comma or a slash");
+         Assert (not Adi.Line_Breaks.Has_Break ("a-" & B (16#C2#) & B (16#AB#) & "b")
+                 and then not Adi.Line_Breaks.Has_Break ("a-" & B (16#E2#) & B (16#80#) & B (16#98#) & "b")
+                 and then not Adi.Line_Breaks.Has_Break ("a" & B (16#E2#) & B (16#80#) & B (16#93#) & "'b"),
+                 "or a quotation mark");
+         Assert (Adi.Line_Breaks.Next_Break ("a-'b", 1) = 2, "but a straight one after a hyphen");
+         Assert (not Adi.Line_Breaks.Has_Break ("a-" & B (16#CC#) & B (16#81#) & "b"),
+                 "none before a combining mark");
          Assert (Adi.Line_Breaks.Next_Break ("ab" & Zhong & Wen, 1) = 2,
                  "a break between Latin and an ideograph");
          Assert (Adi.Line_Breaks.Next_Break (Zhong & Stop & Wen, 1) = 6,

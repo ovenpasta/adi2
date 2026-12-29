@@ -4662,12 +4662,98 @@ package body Adi.Widget is
    function Outline_Px (L : Length_Value) return Float is
      (Clamp_Length (Adi.CSS_Calc.Plain_Amount (L)));
 
-   function Segments_For_Radius (Radius : Float) return Positive is
-   begin
-      return Positive'Min
+   subtype Corner_Segments is Positive range 1 .. Max_Corner_Segments;
+
+   function Segments_For_Radius (Radius : Float) return Corner_Segments is
+     (Positive'Min
         (Max_Corner_Segments,
-         Positive'Max (8, Safe_Floor_To_Natural (Radius * 0.5) + 1));
-   end Segments_For_Radius;
+         Positive'Max (8, Safe_Floor_To_Natural (Radius * 0.5) + 1)));
+
+   function Largest (Radii : Corner_Pixels) return Float is
+     (Float'Max (Float'Max (Radii.Top_Left, Radii.Top_Right),
+                 Float'Max (Radii.Bottom_Right, Radii.Bottom_Left)));
+
+   --  For the largest of Radii, Min_Segments at least
+   function Segments_For_Radii
+     (Radii : Corner_Pixels; Min_Segments : Natural := 0)
+      return Corner_Segments
+   is (Positive'Max (Segments_For_Radius (Largest (Radii)), Min_Segments));
+
+   --  The quarter circle from (1, 0) to (0, 1) cut into each number of
+   --  segments, computed once.
+   package Quarter_Arcs is
+      function Point
+        (Num_Seg : Corner_Segments; I : Natural) return Float_Point
+        with Pre => I <= Num_Seg;
+   end Quarter_Arcs;
+
+   package body Quarter_Arcs is
+      --  Rows of 2, 3, .. points
+      function Start (Num_Seg : Corner_Segments) return Natural is
+        ((Num_Seg - 1) * (Num_Seg + 2) / 2);
+
+      Points : array (0 .. Start (Max_Corner_Segments) + Max_Corner_Segments)
+        of Float_Point;
+
+      function Point
+        (Num_Seg : Corner_Segments; I : Natural) return Float_Point is
+        (Points (Start (Num_Seg) + I));
+   begin
+      for Num_Seg in Corner_Segments loop
+         for I in 0 .. Num_Seg loop
+            declare
+               Angle : constant Float :=
+                 Float (I) * (Ada.Numerics.Pi / 2.0 / Float (Num_Seg));
+            begin
+               Points (Start (Num_Seg) + I) :=
+                 (x => Cos (Angle), y => Sin (Angle));
+            end;
+         end loop;
+      end loop;
+   end Quarter_Arcs;
+
+   --  A rounded rectangle's outline has Outline_Count points: four arcs of
+   --  Num_Seg segments, from the top-left corner's left end clockwise.
+   function Outline_Count (Num_Seg : Corner_Segments) return Positive is
+     (4 * (Num_Seg + 1));
+
+   --  The outward normal at point K of a circular corner
+   function Outline_Normal
+     (K : Natural; Num_Seg : Corner_Segments) return Float_Point
+   is
+      P : constant Float_Point :=
+        Quarter_Arcs.Point (Num_Seg, K mod (Num_Seg + 1));
+   begin
+      return (case K / (Num_Seg + 1) is
+                 when 0      => (x => -P.x, y => -P.y),
+                 when 1      => (x => P.y, y => -P.x),
+                 when 2      => P,
+                 when others => (x => -P.y, y => P.x));
+   end Outline_Normal;
+
+   --  Point K of the outline of Rect, its corners circles of Radii
+   function Outline_Point
+     (Rect    : SDL_FRect;
+      Radii   : Corner_Pixels;
+      K       : Natural;
+      Num_Seg : Corner_Segments) return Float_Point
+   is
+      N  : constant Float_Point := Outline_Normal (K, Num_Seg);
+      X1 : constant Float := Rect.x + Rect.w;
+      Y1 : constant Float := Rect.y + Rect.h;
+      function From (Center_X, Center_Y, R : Float) return Float_Point is
+        (x => Center_X + R * N.x, y => Center_Y + R * N.y);
+   begin
+      return (case K / (Num_Seg + 1) is
+                 when 0      => From (Rect.x + Radii.Top_Left,
+                                      Rect.y + Radii.Top_Left, Radii.Top_Left),
+                 when 1      => From (X1 - Radii.Top_Right,
+                                      Rect.y + Radii.Top_Right, Radii.Top_Right),
+                 when 2      => From (X1 - Radii.Bottom_Right,
+                                      Y1 - Radii.Bottom_Right, Radii.Bottom_Right),
+                 when others => From (Rect.x + Radii.Bottom_Left,
+                                      Y1 - Radii.Bottom_Left, Radii.Bottom_Left));
+   end Outline_Point;
 
    type RGBA_8 is record
       R, G, B, A : Uint8 := 0;
@@ -4704,9 +4790,8 @@ package body Adi.Widget is
       Rad : constant Float :=
          Clamp_Radius_To_Max (Corner_Radius, Max_Radius);
 
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Rad),
-                       (if Min_Segments > 0 then Min_Segments else 1));
+      Num_Seg : constant Corner_Segments :=
+        Positive'Max (Segments_For_Radius (Rad), Min_Segments);
 
       --  Vertex/index counts:
       --  Center rect:  4 vertices, 6 indices
@@ -4759,20 +4844,18 @@ package body Adi.Widget is
          Add_Triangle (Base, Base + 2, Base + 3);
       end Add_Rect;
 
-      procedure Add_Corner_Fan
-         (Cx, Cy : Float;
-          Start_Angle : Float)
-      is
+      --  Corner in the order of Outline_Count's arcs
+      procedure Add_Corner_Fan (Cx, Cy : Float; Corner : Natural) is
          Center_Idx : constant Natural := VI;
-         Step       : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
       begin
          Add_Vertex (Cx, Cy);
 
          for I in 0 .. Num_Seg loop
             declare
-               Angle : constant Float := Start_Angle + Float (I) * Step;
+               N : constant Float_Point :=
+                 Outline_Normal (Corner * (Num_Seg + 1) + I, Num_Seg);
             begin
-               Add_Vertex (Cx + Rad * Cos (Angle), Cy + Rad * Sin (Angle));
+               Add_Vertex (Cx + Rad * N.x, Cy + Rad * N.y);
             end;
          end loop;
 
@@ -4802,15 +4885,10 @@ package body Adi.Widget is
       Add_Rect (X0, Y0 + Rad, X0 + Rad, Y1 - Rad);
       Add_Rect (X1 - Rad, Y0 + Rad, X1, Y1 - Rad);
 
-      --  Corner fans (angles in standard math convention, Y-down)
-      --  Top-left corner: arc from PI to 3*PI/2
-      Add_Corner_Fan (X0 + Rad, Y0 + Rad, Ada.Numerics.Pi);
-      --  Top-right corner: arc from 3*PI/2 to 2*PI
-      Add_Corner_Fan (X1 - Rad, Y0 + Rad, 3.0 * Ada.Numerics.Pi / 2.0);
-      --  Bottom-right corner: arc from 0 to PI/2
-      Add_Corner_Fan (X1 - Rad, Y1 - Rad, 0.0);
-      --  Bottom-left corner: arc from PI/2 to PI
-      Add_Corner_Fan (X0 + Rad, Y1 - Rad, Ada.Numerics.Pi / 2.0);
+      Add_Corner_Fan (X0 + Rad, Y0 + Rad, 0);
+      Add_Corner_Fan (X1 - Rad, Y0 + Rad, 1);
+      Add_Corner_Fan (X1 - Rad, Y1 - Rad, 2);
+      Add_Corner_Fan (X0 + Rad, Y1 - Rad, 3);
 
       Renderer.Draw_Triangles (Verts (0 .. VI - 1), Idxs (0 .. II - 1));
    end Render_Rounded_Rect;
@@ -4828,24 +4906,14 @@ package body Adi.Widget is
        R, G, B, A : Uint8;
        Min_Segments : Natural := 0)
    is
-      Max_Dim : constant Float := Half_Min_Dimension_Non_Neg (Rect);
       Clamped_Radii : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Radii, Max_Dim);
-      R_TL : constant Float := Clamped_Radii.Top_Left;
-      R_TR : constant Float := Clamped_Radii.Top_Right;
-      R_BR : constant Float := Clamped_Radii.Bottom_Right;
-      R_BL : constant Float := Clamped_Radii.Bottom_Left;
-
-      Max_R : constant Float :=
-         Float'Max (Float'Max (R_TL, R_TR), Float'Max (R_BR, R_BL));
-
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1));
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Radii, Min_Segments);
 
       --  Outline: 4 arcs of (Num_Seg + 1) points each
       --  + 1 center vertex for fan triangulation
-      N_Outline     : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline     : constant Natural := Outline_Count (Num_Seg);
       Total_Verts   : constant Natural := N_Outline + 1;
       Total_Indices : constant Natural := N_Outline * 3;
 
@@ -4863,9 +4931,9 @@ package body Adi.Widget is
 
       Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Vertex (X, Y : Float) is
+      procedure Add_Vertex (P : Float_Point) is
       begin
-         Verts (VI) := (position  => (x => X, y => Y),
+         Verts (VI) := (position  => P,
                         color     => FC,
                         tex_coord => Zero_TC);
          VI := VI + 1;
@@ -4886,63 +4954,24 @@ package body Adi.Widget is
 
       Center_Idx    : Natural;
       First_Outline : Natural;
-      Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
    begin
       if not Is_Visible_FRect (Rect) then
          return;
       end if;
 
-      if Max_R < 1.0 then
+      if Largest (Clamped_Radii) < 1.0 then
          Fill_Rects (Renderer, [To_Rectangle (Rect)], (R, G, B, A));
          return;
       end if;
 
       Center_Idx := VI;
-      Add_Vertex ((X0 + X1) / 2.0, (Y0 + Y1) / 2.0);
+      Add_Vertex
+        ((x => (X0 + X1) / 2.0, y => (Y0 + Y1) / 2.0));
 
       First_Outline := VI;
 
-      --  Top-left arc: center (X0+R_TL, Y0+R_TL), from PI to 3*PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi + Float (I) * Step;
-         begin
-            Add_Vertex (X0 + R_TL + R_TL * Cos (Angle),
-                        Y0 + R_TL + R_TL * Sin (Angle));
-         end;
-      end loop;
-
-      --  Top-right arc: center (X1-R_TR, Y0+R_TR), from 3*PI/2 to 2*PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (X1 - R_TR + R_TR * Cos (Angle),
-                        Y0 + R_TR + R_TR * Sin (Angle));
-         end;
-      end loop;
-
-      --  Bottom-right arc: center (X1-R_BR, Y1-R_BR), from 0 to PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-         begin
-            Add_Vertex (X1 - R_BR + R_BR * Cos (Angle),
-                        Y1 - R_BR + R_BR * Sin (Angle));
-         end;
-      end loop;
-
-      --  Bottom-left arc: center (X0+R_BL, Y1-R_BL), from PI/2 to PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (X0 + R_BL + R_BL * Cos (Angle),
-                        Y1 - R_BL + R_BL * Sin (Angle));
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Vertex (Outline_Point (Rect, Clamped_Radii, K, Num_Seg));
       end loop;
 
       for I in 0 .. N_Outline - 1 loop
@@ -4967,31 +4996,18 @@ package body Adi.Widget is
        R, G, B, A     : Uint8;
        Min_Segments   : Natural := 0)
    is
-      Max_Dim_O : constant Float := Half_Min_Dimension_Non_Neg (Outer_Rect);
       Clamped_Outer : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Outer_Radii, Max_Dim_O);
-      O_TL : constant Float := Clamped_Outer.Top_Left;
-      O_TR : constant Float := Clamped_Outer.Top_Right;
-      O_BR : constant Float := Clamped_Outer.Bottom_Right;
-      O_BL : constant Float := Clamped_Outer.Bottom_Left;
-
-      Max_Dim_I : constant Float := Half_Min_Dimension_Non_Neg (Inner_Rect);
+        Clamp_Corner_Radii_To_Max
+          (Outer_Radii, Half_Min_Dimension_Non_Neg (Outer_Rect));
       Clamped_Inner : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Inner_Radii, Max_Dim_I);
-      I_TL : constant Float := Clamped_Inner.Top_Left;
-      I_TR : constant Float := Clamped_Inner.Top_Right;
-      I_BR : constant Float := Clamped_Inner.Bottom_Right;
-      I_BL : constant Float := Clamped_Inner.Bottom_Left;
+        Clamp_Corner_Radii_To_Max
+          (Inner_Radii, Half_Min_Dimension_Non_Neg (Inner_Rect));
 
-      Max_R : constant Float :=
-         Float'Max (Float'Max (O_TL, O_TR), Float'Max (O_BR, O_BL));
-
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Outer, Min_Segments);
 
       --  Two outlines (outer + inner), each with 4*(Num_Seg+1) points
-      N_Outline     : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline     : constant Natural := Outline_Count (Num_Seg);
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;  --  2 triangles per segment
 
@@ -5009,9 +5025,9 @@ package body Adi.Widget is
 
       Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Vertex (X, Y : Float) is
+      procedure Add_Vertex (P : Float_Point) is
       begin
-         Verts (VI) := (position  => (x => X, y => Y),
+         Verts (VI) := (position  => P,
                         color     => FC,
                         tex_coord => Zero_TC);
          VI := VI + 1;
@@ -5024,18 +5040,6 @@ package body Adi.Widget is
          Idxs (II + 2) := int (IC);
          II := II + 3;
       end Add_Triangle;
-
-      OX0 : constant Float := Outer_Rect.x;
-      OY0 : constant Float := Outer_Rect.y;
-      OX1 : constant Float := Outer_Rect.x + Outer_Rect.w;
-      OY1 : constant Float := Outer_Rect.y + Outer_Rect.h;
-
-      IX0 : constant Float := Inner_Rect.x;
-      IY0 : constant Float := Inner_Rect.y;
-      IX1 : constant Float := Inner_Rect.x + Inner_Rect.w;
-      IY1 : constant Float := Inner_Rect.y + Inner_Rect.h;
-
-      Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
 
       Outer_Start : Natural;
       Inner_Start : Natural;
@@ -5059,73 +5063,17 @@ package body Adi.Widget is
 
       Outer_Start := VI;
 
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi + Float (I) * Step;
-         begin
-            Add_Vertex (OX0 + O_TL + O_TL * Cos (Angle),
-                        OY0 + O_TL + O_TL * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := 3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (OX1 - O_TR + O_TR * Cos (Angle),
-                        OY0 + O_TR + O_TR * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-         begin
-            Add_Vertex (OX1 - O_BR + O_BR * Cos (Angle),
-                        OY1 - O_BR + O_BR * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (OX0 + O_BL + O_BL * Cos (Angle),
-                        OY1 - O_BL + O_BL * Sin (Angle));
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Vertex
+           (Outline_Point (Outer_Rect, Clamped_Outer, K, Num_Seg));
       end loop;
 
-      --  Generate inner outline points (same arc order)
+      --  Generate inner outline points
       Inner_Start := VI;
 
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi + Float (I) * Step;
-         begin
-            Add_Vertex (IX0 + I_TL + I_TL * Cos (Angle),
-                        IY0 + I_TL + I_TL * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := 3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (IX1 - I_TR + I_TR * Cos (Angle),
-                        IY0 + I_TR + I_TR * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-         begin
-            Add_Vertex (IX1 - I_BR + I_BR * Cos (Angle),
-                        IY1 - I_BR + I_BR * Sin (Angle));
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (IX0 + I_BL + I_BL * Cos (Angle),
-                        IY1 - I_BL + I_BL * Sin (Angle));
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Vertex
+           (Outline_Point (Inner_Rect, Clamped_Inner, K, Num_Seg));
       end loop;
 
       for I in 0 .. N_Outline - 1 loop
@@ -5159,22 +5107,12 @@ package body Adi.Widget is
    is
       Fringe : constant Float := (if Inward then -1.0 else 1.0);
 
-      Max_Dim : constant Float := Half_Min_Dimension_Non_Neg (Rect);
       Clamped_Radii : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Radii, Max_Dim);
-      R_TL : constant Float := Clamped_Radii.Top_Left;
-      R_TR : constant Float := Clamped_Radii.Top_Right;
-      R_BR : constant Float := Clamped_Radii.Bottom_Right;
-      R_BL : constant Float := Clamped_Radii.Bottom_Left;
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Radii, Min_Segments);
 
-      Max_R : constant Float :=
-         Float'Max (Float'Max (R_TL, R_TR), Float'Max (R_BR, R_BL));
-
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1));
-
-      N_Outline     : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline     : constant Natural := Outline_Count (Num_Seg);
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;
 
@@ -5198,16 +5136,16 @@ package body Adi.Widget is
 
       Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Pair (X, Y, NX, NY : Float) is
+      procedure Add_Pair (P, N : Float_Point) is
       begin
          --  Inner vertex (on shape outline) — full alpha
-         Verts (VI) := (position  => (x => X, y => Y),
+         Verts (VI) := (position  => P,
                         color     => FC_Solid,
                         tex_coord => Zero_TC);
          VI := VI + 1;
          --  Outer vertex (offset by fringe along normal) — alpha 0
-         Verts (VI) := (position  => (x => X + NX * Fringe,
-                                      y => Y + NY * Fringe),
+         Verts (VI) := (position  => (x => P.x + N.x * Fringe,
+                                      y => P.y + N.y * Fringe),
                         color     => FC_Clear,
                         tex_coord => Zero_TC);
          VI := VI + 1;
@@ -5221,12 +5159,7 @@ package body Adi.Widget is
          II := II + 3;
       end Add_Triangle;
 
-      X0 : constant Float := Rect.x;
-      Y0 : constant Float := Rect.y;
-      X1 : constant Float := Rect.x + Rect.w;
-      Y1 : constant Float := Rect.y + Rect.h;
 
-      Step    : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -5236,58 +5169,9 @@ package body Adi.Widget is
       --  Each Add_Pair emits 2 vertices: inner at index VI, outer at VI+1.
       --  So pair K has inner at 2*K, outer at 2*K+1.
 
-      --  Top-left arc: center (X0+R_TL, Y0+R_TL), from PI to 3*PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X0 + R_TL + R_TL * CA,
-                      Y0 + R_TL + R_TL * SA,
-                      CA, SA);
-         end;
-      end loop;
-
-      --  Top-right arc: center (X1-R_TR, Y0+R_TR), from 3*PI/2 to 2*PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := 3.0 * Ada.Numerics.Pi / 2.0
-                                       + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X1 - R_TR + R_TR * CA,
-                      Y0 + R_TR + R_TR * SA,
-                      CA, SA);
-         end;
-      end loop;
-
-      --  Bottom-right arc: center (X1-R_BR, Y1-R_BR), from 0 to PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X1 - R_BR + R_BR * CA,
-                      Y1 - R_BR + R_BR * SA,
-                      CA, SA);
-         end;
-      end loop;
-
-      --  Bottom-left arc: center (X0+R_BL, Y1-R_BL), from PI/2 to PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi / 2.0
-                                       + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X0 + R_BL + R_BL * CA,
-                      Y1 - R_BL + R_BL * SA,
-                      CA, SA);
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Pair (Outline_Point (Rect, Clamped_Radii, K, Num_Seg),
+                   Outline_Normal (K, Num_Seg));
       end loop;
 
       --  Pair K: inner = 2*K, outer = 2*K+1.
@@ -5334,7 +5218,7 @@ package body Adi.Widget is
      (Rect    : SDL_FRect;
       Radii_X : Corner_Pixels;
       Radii_Y : Corner_Pixels;
-      Num_Seg : Positive;
+      Num_Seg : Corner_Segments;
       Points  : out FPoint_Array;
       Normals : out FPoint_Array)
    is
@@ -5342,17 +5226,16 @@ package body Adi.Widget is
       Y0   : constant Float := Rect.y;
       X1   : constant Float := Rect.x + Rect.w;
       Y1   : constant Float := Rect.y + Rect.h;
-      Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
-      K    : Natural := Points'First;
+      K    : Natural := 0;
 
       --  SX, SY: the corner's outward direction on each axis
-      procedure Arc (Cx, Cy, RX, RY, Start, SX, SY : Float) is
+      procedure Arc (Cx, Cy, RX, RY, SX, SY : Float) is
       begin
-         for I in 0 .. Num_Seg loop
+         for Unused in 0 .. Num_Seg loop
             declare
-               Angle : constant Float := Start + Float (I) * Step;
-               CA    : constant Float := Cos (Angle);
-               SA    : constant Float := Sin (Angle);
+               N     : constant Float_Point := Outline_Normal (K, Num_Seg);
+               CA    : constant Float := N.x;
+               SA    : constant Float := N.y;
                NX    : constant Float := CA * RY;
                NY    : constant Float := SA * RX;
                Len   : constant Float := Sqrt (NX * NX + NY * NY);
@@ -5362,7 +5245,7 @@ package body Adi.Widget is
             begin
                Points (K) := (x => Cx + RX * CA, y => Cy + RY * SA);
                Normals (K) :=
-                 (if RX = RY then (x => CA, y => SA)
+                 (if RX = RY then N
                   elsif RX = 0.0 or else RY = 0.0 then
                     (if Turns then (x => SX, y => SY)
                      elsif RX = 0.0 then (x => SX, y => 0.0)
@@ -5374,15 +5257,13 @@ package body Adi.Widget is
       end Arc;
    begin
       Arc (X0 + Radii_X.Top_Left, Y0 + Radii_Y.Top_Left,
-           Radii_X.Top_Left, Radii_Y.Top_Left, Ada.Numerics.Pi, -1.0, -1.0);
+           Radii_X.Top_Left, Radii_Y.Top_Left, -1.0, -1.0);
       Arc (X1 - Radii_X.Top_Right, Y0 + Radii_Y.Top_Right,
-           Radii_X.Top_Right, Radii_Y.Top_Right, 3.0 * Ada.Numerics.Pi / 2.0,
-           1.0, -1.0);
+           Radii_X.Top_Right, Radii_Y.Top_Right, 1.0, -1.0);
       Arc (X1 - Radii_X.Bottom_Right, Y1 - Radii_Y.Bottom_Right,
-           Radii_X.Bottom_Right, Radii_Y.Bottom_Right, 0.0, 1.0, 1.0);
+           Radii_X.Bottom_Right, Radii_Y.Bottom_Right, 1.0, 1.0);
       Arc (X0 + Radii_X.Bottom_Left, Y1 - Radii_Y.Bottom_Left,
-           Radii_X.Bottom_Left, Radii_Y.Bottom_Left, Ada.Numerics.Pi / 2.0,
-           -1.0, 1.0);
+           Radii_X.Bottom_Left, Radii_Y.Bottom_Left, -1.0, 1.0);
    end Rounded_Outline;
 
    --  The edge whose colour segment K of a Rounded_Outline takes. A corner
@@ -5425,7 +5306,7 @@ package body Adi.Widget is
       Inner_RY    : Corner_Pixels;
       Colors      : Edge_FColors;
       Shown       : Edge_Flags;
-      Num_Seg     : Positive)
+      Num_Seg     : Corner_Segments)
    is
       Inner : constant SDL_FRect :=
         (x => (if Inner_Rect.w > 0.0 then Inner_Rect.x
@@ -5434,7 +5315,7 @@ package body Adi.Widget is
                else Outer_Rect.y + Outer_Rect.h / 2.0),
          w => Float'Max (0.0, Inner_Rect.w),
          h => Float'Max (0.0, Inner_Rect.h));
-      N_Outline : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline : constant Natural := Outline_Count (Num_Seg);
 
       Outer_Pts, Inner_Pts, Normals : FPoint_Array (0 .. N_Outline - 1);
       Verts : Vertex_Array (0 .. 4 * N_Outline - 1);
@@ -5493,11 +5374,11 @@ package body Adi.Widget is
       Radii_Y  : Corner_Pixels;
       Colors   : Edge_FColors;
       Shown    : Edge_Flags;
-      Num_Seg  : Positive;
+      Num_Seg  : Corner_Segments;
       Inward   : Boolean := False)
    is
       Fringe : constant Float := (if Inward then -1.0 else 1.0);
-      N_Outline : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline : constant Natural := Outline_Count (Num_Seg);
 
       Pts, Normals : FPoint_Array (0 .. N_Outline - 1);
       Verts : Vertex_Array (0 .. 4 * N_Outline - 1);
@@ -5570,17 +5451,12 @@ package body Adi.Widget is
         Clamp_Corner_Radii_To_Max
           (Inner_Radii,
            Float'Max (0.0, Float'Min (Inner_Rect.w, Inner_Rect.h) / 2.0));
-      Max_R : constant Float :=
-        Float'Max (Float'Max (Clamped_Outer.Top_Left, Clamped_Outer.Top_Right),
-                   Float'Max (Clamped_Outer.Bottom_Right,
-                              Clamped_Outer.Bottom_Left));
    begin
       Render_Edge_Ring
         (Renderer, Outer_Rect, Clamped_Outer,
          Inner_Rect, Clamped_Inner, Clamped_Inner,
          Colors, All_Edges_Shown,
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1)));
+         Segments_For_Radii (Clamped_Outer, Min_Segments));
    end Render_Rounded_Border_Ring;
 
    --  Render_AA_Fringe with a colour per edge, split as the ring above is
@@ -5594,14 +5470,10 @@ package body Adi.Widget is
    is
       Clamped : constant Corner_Pixels :=
         Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
-      Max_R : constant Float :=
-        Float'Max (Float'Max (Clamped.Top_Left, Clamped.Top_Right),
-                   Float'Max (Clamped.Bottom_Right, Clamped.Bottom_Left));
    begin
       Render_Edge_Fringe
         (Renderer, Rect, Clamped, Clamped, Colors, All_Edges_Shown,
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1)),
+         Segments_For_Radii (Clamped, Min_Segments),
          Inward);
    end Render_AA_Fringe;
 
@@ -5917,42 +5789,24 @@ package body Adi.Widget is
       Opacity      : Float;
       Min_Segments : Natural := 0)
    is
-      Max_Dim       : constant Float := Half_Min_Dimension_Non_Neg (Rect);
       Clamped_Radii : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Radii, Max_Dim);
-      R_TL : constant Float := Clamped_Radii.Top_Left;
-      R_TR : constant Float := Clamped_Radii.Top_Right;
-      R_BR : constant Float := Clamped_Radii.Bottom_Right;
-      R_BL : constant Float := Clamped_Radii.Bottom_Left;
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Radii, Min_Segments);
 
-      Max_R : constant Float :=
-         Float'Max (Float'Max (R_TL, R_TR), Float'Max (R_BR, R_BL));
-
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1));
-
-      N_Outline : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline : constant Natural := Outline_Count (Num_Seg);
 
       --  Each half-plane clip adds at most one vertex.
       Max_Poly : constant Natural := N_Outline + 2;
 
-      type Point_Array is array (Natural range <>) of Float_Point;
-
-      Outline : Point_Array (0 .. N_Outline - 1);
-      N_Pts   : Natural := 0;
+      Outline : FPoint_Array (0 .. N_Outline - 1);
 
       Verts : Vertex_Array (0 .. Max_Poly - 1);
       Idxs  : Index_Array (0 .. 3 * Max_Poly - 1);
 
       Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      X0 : constant Float := Rect.x;
-      Y0 : constant Float := Rect.y;
-      X1 : constant Float := Rect.x + Rect.w;
-      Y1 : constant Float := Rect.y + Rect.h;
 
-      Step   : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
 
       G_Stops : Resolved_Stop_Array;
       G_Count : Natural;
@@ -5972,20 +5826,14 @@ package body Adi.Widget is
         (if Grad_Len < 1.0e-6 then 0.5
          else (Dx * (P.x - Cx) + Dy * (P.y - Cy)) / Grad_Len + 0.5);
 
-      procedure Add_Point (X, Y : Float) is
-      begin
-         Outline (N_Pts) := (x => X, y => Y);
-         N_Pts := N_Pts + 1;
-      end Add_Point;
-
       --  Sutherland-Hodgman against one side of a band boundary. The
       --  outline is convex, so the result is a single convex polygon.
       procedure Clip_Half
-        (Src        : Point_Array;
+        (Src        : FPoint_Array;
          Src_Count  : Natural;
          Limit      : Float;
          Keep_Above : Boolean;
-         Dst        : out Point_Array;
+         Dst        : out FPoint_Array;
          Dst_Count  : out Natural)
       is
          function Inside (T : Float) return Boolean is
@@ -6026,13 +5874,13 @@ package body Adi.Widget is
       end Clip_Half;
 
       procedure Emit_Band (Lo, Hi : Float) is
-         Above    : Point_Array (0 .. Max_Poly - 1);
-         Band     : Point_Array (0 .. Max_Poly - 1);
+         Above    : FPoint_Array (0 .. Max_Poly - 1);
+         Band     : FPoint_Array (0 .. Max_Poly - 1);
          N_Above  : Natural;
          N_Band   : Natural;
          II       : Natural := 0;
       begin
-         Clip_Half (Outline, N_Pts, Lo, True, Above, N_Above);
+         Clip_Half (Outline, N_Outline, Lo, True, Above, N_Above);
          if N_Above < 3 then
             return;
          end if;
@@ -6067,7 +5915,7 @@ package body Adi.Widget is
 
       Resolve_Gradient_Stops (G, Opacity, G_Stops, G_Count);
 
-      if Max_R < 1.0 then
+      if Largest (Clamped_Radii) < 1.0 then
          Render_Gradient_Rect (Renderer, Rect, G, Opacity);
          return;
       end if;
@@ -6076,47 +5924,8 @@ package body Adi.Widget is
          return;
       end if;
 
-      --  Top-left arc: centre (X0+R_TL, Y0+R_TL), from PI to 3*PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi + Float (I) * Step;
-         begin
-            Add_Point (X0 + R_TL + R_TL * Cos (Angle),
-                       Y0 + R_TL + R_TL * Sin (Angle));
-         end;
-      end loop;
-
-      --  Top-right arc: centre (X1-R_TR, Y0+R_TR), from 3*PI/2 to 2*PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Point (X1 - R_TR + R_TR * Cos (Angle),
-                       Y0 + R_TR + R_TR * Sin (Angle));
-         end;
-      end loop;
-
-      --  Bottom-right arc: centre (X1-R_BR, Y1-R_BR), from 0 to PI/2
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-         begin
-            Add_Point (X1 - R_BR + R_BR * Cos (Angle),
-                       Y1 - R_BR + R_BR * Sin (Angle));
-         end;
-      end loop;
-
-      --  Bottom-left arc: centre (X0+R_BL, Y1-R_BL), from PI/2 to PI
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Point (X0 + R_BL + R_BL * Cos (Angle),
-                       Y1 - R_BL + R_BL * Sin (Angle));
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Outline (K) := Outline_Point (Rect, Clamped_Radii, K, Num_Seg);
       end loop;
 
       --  One band before the first stop and one after the last, where
@@ -6155,19 +5964,11 @@ package body Adi.Widget is
       Min_Segments : Natural := 0;
       Bordered     : Edge_Flags := [others => False])
    is
-      Max_Dim : constant Float := Half_Min_Dimension_Non_Neg (Rect);
       Clamped_Radii : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Radii, Max_Dim);
-      R_TL : constant Float := Clamped_Radii.Top_Left;
-      R_TR : constant Float := Clamped_Radii.Top_Right;
-      R_BR : constant Float := Clamped_Radii.Bottom_Right;
-      R_BL : constant Float := Clamped_Radii.Bottom_Left;
-      Max_R : constant Float :=
-         Float'Max (Float'Max (R_TL, R_TR), Float'Max (R_BR, R_BL));
-      Num_Seg : constant Positive :=
-         Positive'Max (Segments_For_Radius (Max_R),
-                       (if Min_Segments > 0 then Min_Segments else 1));
-      N_Outline     : constant Natural := 4 * (Num_Seg + 1);
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Radii, Min_Segments);
+      N_Outline     : constant Natural := Outline_Count (Num_Seg);
       Total_Verts   : constant Natural := 2 * N_Outline;
       Total_Indices : constant Natural := N_Outline * 6;
       Verts : Vertex_Array (0 .. Total_Verts - 1);
@@ -6178,19 +5979,19 @@ package body Adi.Widget is
       G_Count : Natural;
       Zero_TC : constant Float_Point := (x => 0.0, y => 0.0);
 
-      procedure Add_Pair (X, Y, NX, NY : Float) is
+      procedure Add_Pair (P, N : Float_Point) is
          T        : constant Float      :=
-            Gradient_T_For_Point (X, Y, Rect, G.Angle);
+            Gradient_T_For_Point (P.x, P.y, Rect, G.Angle);
          FC_Solid : constant Float_Color :=
             Sample_Gradient (G_Stops, G_Count, T);
          FC_Clear : constant Float_Color :=
            (r => FC_Solid.r, g => FC_Solid.g, b => FC_Solid.b, a => 0.0);
       begin
-         Verts (VI) := (position  => (x => X, y => Y),
+         Verts (VI) := (position  => P,
                         color     => FC_Solid,
                         tex_coord => Zero_TC);
          VI := VI + 1;
-         Verts (VI) := (position  => (x => X + NX, y => Y + NY),
+         Verts (VI) := (position  => (x => P.x + N.x, y => P.y + N.y),
                         color     => FC_Clear,
                         tex_coord => Zero_TC);
          VI := VI + 1;
@@ -6204,11 +6005,6 @@ package body Adi.Widget is
          II := II + 3;
       end Add_Triangle;
 
-      X0   : constant Float := Rect.x;
-      Y0   : constant Float := Rect.y;
-      X1   : constant Float := Rect.x + Rect.w;
-      Y1   : constant Float := Rect.y + Rect.h;
-      Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
    begin
       if not Is_Visible_FRect (Rect) then
          return;
@@ -6216,43 +6012,9 @@ package body Adi.Widget is
 
       Resolve_Gradient_Stops (G, Opacity, G_Stops, G_Count);
 
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Ada.Numerics.Pi + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X0 + R_TL + R_TL * CA, Y0 + R_TL + R_TL * SA, CA, SA);
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X1 - R_TR + R_TR * CA, Y0 + R_TR + R_TR * SA, CA, SA);
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X1 - R_BR + R_BR * CA, Y1 - R_BR + R_BR * SA, CA, SA);
-         end;
-      end loop;
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-            CA    : constant Float := Cos (Angle);
-            SA    : constant Float := Sin (Angle);
-         begin
-            Add_Pair (X0 + R_BL + R_BL * CA, Y1 - R_BL + R_BL * SA, CA, SA);
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Pair (Outline_Point (Rect, Clamped_Radii, K, Num_Seg),
+                   Outline_Normal (K, Num_Seg));
       end loop;
 
       for K in 0 .. N_Outline - 1 loop
@@ -7662,20 +7424,12 @@ package body Adi.Widget is
        Tint_G       : Float := 1.0;
        Tint_B       : Float := 1.0)
    is
-      Max_Dim : constant Float := Half_Min_Dimension_Non_Neg (Rect);
       Clamped_Radii : constant Corner_Pixels :=
-        Clamp_Corner_Radii_To_Max (Radii, Max_Dim);
-      R_TL : constant Float := Clamped_Radii.Top_Left;
-      R_TR : constant Float := Clamped_Radii.Top_Right;
-      R_BR : constant Float := Clamped_Radii.Bottom_Right;
-      R_BL : constant Float := Clamped_Radii.Bottom_Left;
+        Clamp_Corner_Radii_To_Max (Radii, Half_Min_Dimension_Non_Neg (Rect));
+      Num_Seg : constant Corner_Segments :=
+        Segments_For_Radii (Clamped_Radii);
 
-      Max_R : constant Float :=
-         Float'Max (Float'Max (R_TL, R_TR), Float'Max (R_BR, R_BL));
-
-      Num_Seg : constant Positive := Segments_For_Radius (Max_R);
-
-      N_Outline     : constant Natural := 4 * (Num_Seg + 1);
+      N_Outline     : constant Natural := Outline_Count (Num_Seg);
       Total_Verts   : constant Natural := N_Outline + 1;
       Total_Indices : constant Natural := N_Outline * 3;
 
@@ -7698,12 +7452,12 @@ package body Adi.Widget is
       DU : constant Float := Src_U1 - Src_U0;
       DV : constant Float := Src_V1 - Src_V0;
 
-      procedure Add_Vertex (X, Y : Float) is
+      procedure Add_Vertex (P : Float_Point) is
       begin
-         Verts (VI) := (position  => (x => X, y => Y),
+         Verts (VI) := (position  => P,
                         color     => FC,
-                        tex_coord => (x => Src_U0 + (X - X0) * Inv_W * DU,
-                                      y => Src_V0 + (Y - Y0) * Inv_H * DV));
+                        tex_coord => (x => Src_U0 + (P.x - X0) * Inv_W * DU,
+                                      y => Src_V0 + (P.y - Y0) * Inv_H * DV));
          VI := VI + 1;
       end Add_Vertex;
 
@@ -7717,13 +7471,12 @@ package body Adi.Widget is
 
       Center_Idx    : Natural;
       First_Outline : Natural;
-      Step : constant Float := Ada.Numerics.Pi / 2.0 / Float (Num_Seg);
    begin
       if not Is_Visible_FRect (Rect) then
          return;
       end if;
 
-      if Max_R < 1.0 then
+      if Largest (Clamped_Radii) < 1.0 then
          declare
             Q : Vertex_Array (0 .. 3);
             QI : constant Index_Array (0 .. 5) := [0, 1, 2, 0, 2, 3];
@@ -7742,47 +7495,13 @@ package body Adi.Widget is
       end if;
 
       Center_Idx := VI;
-      Add_Vertex ((X0 + X1) / 2.0, (Y0 + Y1) / 2.0);
+      Add_Vertex
+        ((x => (X0 + X1) / 2.0, y => (Y0 + Y1) / 2.0));
 
       First_Outline := VI;
 
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi + Float (I) * Step;
-         begin
-            Add_Vertex (X0 + R_TL + R_TL * Cos (Angle),
-                        Y0 + R_TL + R_TL * Sin (Angle));
-         end;
-      end loop;
-
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               3.0 * Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (X1 - R_TR + R_TR * Cos (Angle),
-                        Y0 + R_TR + R_TR * Sin (Angle));
-         end;
-      end loop;
-
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float := Float (I) * Step;
-         begin
-            Add_Vertex (X1 - R_BR + R_BR * Cos (Angle),
-                        Y1 - R_BR + R_BR * Sin (Angle));
-         end;
-      end loop;
-
-      for I in 0 .. Num_Seg loop
-         declare
-            Angle : constant Float :=
-               Ada.Numerics.Pi / 2.0 + Float (I) * Step;
-         begin
-            Add_Vertex (X0 + R_BL + R_BL * Cos (Angle),
-                        Y1 - R_BL + R_BL * Sin (Angle));
-         end;
+      for K in 0 .. N_Outline - 1 loop
+         Add_Vertex (Outline_Point (Rect, Clamped_Radii, K, Num_Seg));
       end loop;
 
       for I in 0 .. N_Outline - 1 loop

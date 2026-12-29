@@ -1,5 +1,7 @@
 pragma Ada_2022;
 
+with Interfaces.C.Strings;
+
 package body SDL_Stand_Ins is
 
    function Set_Window_Size
@@ -11,5 +13,18 @@ package body SDL_Stand_Ins is
       Size_Requests := Size_Requests + 1;
       return Adi.SDL.C_bool (False);
    end Set_Window_Size;
+
+   function Start_Text_Input
+     (Win   : Adi.SDL.Video.SDL_Window_Ptr;
+      Props : Adi.SDL.Properties.SDL_PropertiesID) return Adi.SDL.C_bool
+   is
+      use Adi.SDL.Properties;
+      Key : Interfaces.C.Strings.chars_ptr :=
+        Interfaces.C.Strings.New_String (Prop_Textinput_Type_Number);
+   begin
+      Text_Input_Type := Integer (SDL_GetNumberProperty (Props, Key, 0));
+      Interfaces.C.Strings.Free (Key);
+      return Adi.SDL.Video.SDL_StartTextInput (Win);
+   end Start_Text_Input;
 
 end SDL_Stand_Ins;

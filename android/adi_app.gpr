@@ -31,6 +31,8 @@ library project Adi_App is
       "-Wl,-z,max-page-size=16384",
       "-Wl,-z,nodelete",           --  The signal handlers stay
       "-Wl,--no-undefined",
+      --  src/lib/text_input_type.c
+      "-Wl,--wrap=SDL_StartTextInputWithProperties",
       "-Wl,--gc-sections")
      & external_as_list ("ADI_APP_LIBS", " ");
 

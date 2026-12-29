@@ -86,17 +86,17 @@ example, unchanged, with the native `Adi.App` loop.
 - **Back** asks the window to close, as a desktop's close button does, so
   `Connect_Close_Request` can refuse. It does not close a menu or dialog first.
 - **Keyboard.** It comes up for a focused widget that takes the letter keys
-  (`Takes_Key`), as text widgets do, and again when that is tapped.
+  (`Takes_Key`), as text widgets do, and again when that is tapped. A password field
+  (`Takes_Password`) asks it for no suggestions. SDL does not change the type of a
+  keyboard that is up: `src/lib/text_input_type.c` has `AdiActivity` do it. Some devices
+  have a keyboard of their own for passwords, and put it in the place of the other.
 - **C++.** Only rlottie, with the NDK's C++ runtime linked statically.
 
 ## Limits
 
 - **Tested** on two arm64 phones: on Android 12, the headless tests, `self_check`
-  and all the examples, with touch and the keyboard tried by hand; on Android 17,
-  only that a few examples run. Not tested: pause, rotation and Back on a device,
-  Android 10, and the APK for `armeabi-v7a` and `x86_64`.
-- **Password fields** don't tell the keyboard what they are, so it may suggest and
-  remember words.
+  and all the examples, with touch, the keyboard, pause, rotation and Back
+  tried by hand; on Android 17, only that a few examples run. Not tested: Android 10, and the APK for `armeabi-v7a` and `x86_64`.
 - **Images without a size** are drawn at their size in pixels, which is small on
   a phone's screen.
 - **Live CSS** works in the app's files directory, for a debuggable APK:

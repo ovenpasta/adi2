@@ -1,6 +1,7 @@
 pragma Ada_2022;
 
 with Adi.SDL;
+with Adi.SDL.Properties;
 with Adi.SDL.Video;
 with Interfaces.C;
 
@@ -23,5 +24,14 @@ package SDL_Stand_Ins is
      (Adi.SDL.C_bool (Screen_Keyboard))
      with Export, Convention => C,
           External_Name => "SDL_HasScreenKeyboardSupport";
+
+   --  Of the last text input started: SDL has no way to ask
+   Text_Input_Type : Integer := -1;
+
+   function Start_Text_Input
+     (Win   : Adi.SDL.Video.SDL_Window_Ptr;
+      Props : Adi.SDL.Properties.SDL_PropertiesID) return Adi.SDL.C_bool
+     with Export, Convention => C,
+          External_Name => "SDL_StartTextInputWithProperties";
 
 end SDL_Stand_Ins;

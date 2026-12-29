@@ -4467,6 +4467,12 @@ package body Adi.Widget is
       return Ptr /= null and then Takes_Key (Ptr.all, Scancode, Key_Mod);
    end Takes_Key;
 
+   function Takes_Password (H : Widget_Handle) return Boolean is
+      Ptr : constant Widget_Access := Resolve_Handle (H);
+   begin
+      return Ptr /= null and then Takes_Password (Ptr.all);
+   end Takes_Password;
+
    function Selects_Word_On_Long_Press (H : Widget_Handle) return Boolean is
       Ptr : constant Widget_Access := Resolve_Handle (H);
    begin

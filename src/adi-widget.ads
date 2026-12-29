@@ -675,6 +675,12 @@ package Adi.Widget is
       Scancode : Adi.SDL.Events.SDL_Scancode;
       Key_Mod  : Adi.SDL.Events.SDL_Keymod) return Boolean;
 
+   --  Whether what the user types here is a password, which a screen
+   --  keyboard must not suggest from nor remember. The window asks when
+   --  the widget gets the focus, or again when that is tapped.
+   function Takes_Password (W : Widget) return Boolean is (False);
+   function Takes_Password (H : Widget_Handle) return Boolean;
+
    --  Called for key up events when this widget has focus.
    procedure On_Key_Up
      (W        : in out Widget;

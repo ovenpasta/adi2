@@ -3,6 +3,7 @@
 
 pragma Ada_2022;
 
+with Adi.SDL.Properties;
 with Adi.SDL.Surface; use Adi.SDL.Surface;
 package Adi.SDL.Video is
 
@@ -187,6 +188,14 @@ package Adi.SDL.Video is
    with Import => True,
         Convention => C,
         External_Name => "SDL_StartTextInput";
+
+   --  Invalid_Properties for plain text
+   function SDL_StartTextInputWithProperties
+     (window : SDL_Window_Ptr;
+      props  : Adi.SDL.Properties.SDL_PropertiesID) return C_bool
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_StartTextInputWithProperties";
 
    function SDL_StopTextInput (window : SDL_Window_Ptr) return C_bool
    with Import => True,

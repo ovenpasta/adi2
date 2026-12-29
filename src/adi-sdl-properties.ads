@@ -34,6 +34,14 @@ package Adi.SDL.Properties is
            Convention    => C,
            External_Name => "SDL_SetNumberProperty";
 
+   function SDL_SetBooleanProperty
+      (Props : SDL_PropertiesID;
+       Name  : Interfaces.C.Strings.chars_ptr;
+       Value : C_bool) return C_bool
+      with Import        => True,
+           Convention    => C,
+           External_Name => "SDL_SetBooleanProperty";
+
    function SDL_GetNumberProperty
       (Props         : SDL_PropertiesID;
        Name          : Interfaces.C.Strings.chars_ptr;
@@ -92,5 +100,14 @@ package Adi.SDL.Properties is
    --  drawing into SDL's own texture with GL rather than handing SDL one.
    Prop_Texture_OpenGL_Texture_Number : constant String :=
      "SDL.texture.opengl.texture";
+
+   --  For SDL_StartTextInputWithProperties
+   Prop_Textinput_Type_Number         : constant String :=
+     "SDL.textinput.type";
+   Prop_Textinput_Autocorrect_Boolean : constant String :=
+     "SDL.textinput.autocorrect";
+
+   --  SDL_TextInputType
+   Textinput_Type_Text_Password_Hidden : constant := 4;
 
 end Adi.SDL.Properties;

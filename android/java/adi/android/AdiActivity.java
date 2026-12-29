@@ -20,6 +20,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import org.libsdl.app.AdiTextInputType;
 import org.libsdl.app.SDLActivity;
 
 /**
@@ -38,9 +39,28 @@ public class AdiActivity extends SDLActivity {
     /** The assets, one path a line: the Makefile writes it. */
     private static final String ASSET_LIST = "files.txt";
 
+    /** From src/lib/text_input_type.c */
+    private static final int COMMAND_TEXT_INPUT_TYPE = COMMAND_USER;
+
     private volatile boolean programEnded;
 
     private boolean keyboardVisible;
+
+    /**
+     * For a password, some devices replace the keyboard with one of their
+     * own: the first goes away for a moment, and not by the user's hand.
+     */
+    private boolean keyboardChanging;
+
+    private static final long KEYBOARD_CHANGE_MS = 1000;
+
+    private final Runnable keyboardChanged = () -> {
+        keyboardChanging = false;
+        WindowInsets insets = mLayout.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30 && insets != null) {
+            noteKeyboard(insets.isVisible(WindowInsets.Type.ime()));
+        }
+    };
 
     private boolean backPressed;
 
@@ -85,6 +105,9 @@ public class AdiActivity extends SDLActivity {
      * the window loses the focus, after which SDL restores the keyboard.
      */
     private void noteKeyboard(boolean visible) {
+        if (keyboardChanging && !visible) {
+            return;
+        }
         if (keyboardVisible && !visible && hasWindowFocus()) {
             onNativeKeyboardFocusLost();
             // SDL's own message comes after the resize that follows, for
@@ -92,6 +115,18 @@ public class AdiActivity extends SDLActivity {
             onNativeScreenKeyboardHidden();
         }
         keyboardVisible = visible;
+    }
+
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command != COMMAND_TEXT_INPUT_TYPE) {
+            return super.onUnhandledMessage(command, param);
+        }
+        keyboardChanging = true;
+        mLayout.removeCallbacks(keyboardChanged);
+        mLayout.postDelayed(keyboardChanged, KEYBOARD_CHANGE_MS);
+        AdiTextInputType.set((Integer) param);
+        return true;
     }
 
     /** Called in SDL's thread, which waits here for the program's. */

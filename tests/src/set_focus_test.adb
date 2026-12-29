@@ -2,6 +2,7 @@ pragma Ada_2022;
 
 with Ada.Environment_Variables;
 with Adi.SDL;                 use Adi.SDL;
+with Adi.SDL.Properties;
 with Adi.SDL.TTF;
 with Adi.SDL.Video;
 with Adi.Widget;              use Adi.Widget;
@@ -43,6 +44,7 @@ procedure Set_Focus_Test is
 
       Root   : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
       Field  : constant Widget_Handle := New_Field;
+      Plain  : constant Widget_Handle := New_Field;
       Button : constant Widget_Handle :=
         Adi.Widget.Button.To_Widget_Handle (Adi.Widget.Button.Create_Handle ("button"));
       W      : Adi.Window.Window_Handle;
@@ -52,6 +54,7 @@ procedure Set_Focus_Test is
    begin
       Section ("Text input goes with the focus");
       Add_Child (+Root, Field);
+      Add_Child (+Root, Plain);
       Add_Child (+Root, Button);
       W := Adi.Window.Create_Window_Handle ("Text input", (300.0, 300.0));
       Adi.Window.Set_Root (W, +Root);
@@ -69,6 +72,22 @@ procedure Set_Focus_Test is
       Assert (Active, "and has it back from the field, still focused");
       Adi.Window.Set_Focus (W, Button);
       Assert (not Active, "a button does not bring it up");
+
+      Adi.Widget.Text_Input.Set_Password_Mode
+        (Adi.Widget.Text_Input.Try_As_Text_Input (Field));
+      Adi.Window.Set_Focus (W, Field);
+      Assert (Active and then SDL_Stand_Ins.Text_Input_Type
+                = Adi.SDL.Properties.Textinput_Type_Text_Password_Hidden,
+              "the keyboard is told of a password");
+      Adi.Window.Set_Focus (W, Plain);
+      Assert (Active and then SDL_Stand_Ins.Text_Input_Type = 0,
+              "and of plain text after it");
+      Adi.Widget.Text_Input.Set_Password_Mode
+        (Adi.Widget.Text_Input.Try_As_Text_Input (Plain));
+      Adi.Window.Set_Focus (W, Plain);
+      Assert (SDL_Stand_Ins.Text_Input_Type
+                = Adi.SDL.Properties.Textinput_Type_Text_Password_Hidden,
+              "and when the focused field becomes one and is tapped");
       SDL_Stand_Ins.Screen_Keyboard := False;
       Adi.Window.Destroy (W);
    end Test_Text_Input;

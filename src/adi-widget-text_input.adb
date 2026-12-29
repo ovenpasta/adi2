@@ -1045,6 +1045,9 @@ package body Adi.Widget.Text_Input is
       return True;
    end Takes_Key;
 
+   overriding function Takes_Password (W : Text_Input_Widget) return Boolean is
+     (W.Password_Mode);
+
    overriding procedure On_Text_Input (W : in out Text_Input_Widget; Text : String) is
    begin
       if Text'Length = 0 then

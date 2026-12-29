@@ -14,6 +14,7 @@ with Adi.Font;
 with Adi.Log;
 with Adi.Render_Drivers;
 with Adi.SDL; use Adi.SDL;
+with Adi.SDL.Properties;
 with Adi.Layout_Util; use Adi.Layout_Util;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
 with Adi.Resolved_Styles;
@@ -2745,17 +2746,37 @@ package body Adi.Window is
    -- Start_Text_Input_For --
    --------------------------
 
+   Type_Key        : constant Interfaces.C.Strings.chars_ptr :=
+     Interfaces.C.Strings.New_String
+       (Adi.SDL.Properties.Prop_Textinput_Type_Number);
+   Autocorrect_Key : constant Interfaces.C.Strings.chars_ptr :=
+     Interfaces.C.Strings.New_String
+       (Adi.SDL.Properties.Prop_Textinput_Autocorrect_Boolean);
+
    --  Text input for the widget with the focus. A screen keyboard comes
    --  up with it, so there only for one that takes a letter key, as text
    --  widgets do; again for the one that had the focus, as the user may
    --  have put it away.
    procedure Start_Text_Input_For (W : Window; Focus : Widget_Handle) is
+      use Adi.SDL.Properties;
+      Props  : SDL_PropertiesID := Invalid_Properties;
       Ignore : Adi.SDL.C_bool;
    begin
       if Takes_Key (Focus, Adi.SDL.Events.SDL_SCANCODE_A, 0)
         or else not Boolean (Adi.SDL.Video.SDL_HasScreenKeyboardSupport)
       then
-         Ignore := Adi.SDL.Video.SDL_StartTextInput (W.Internal.win);
+         if Takes_Password (Focus) then
+            Props := SDL_CreateProperties;
+            Ignore := SDL_SetNumberProperty
+              (Props, Type_Key, Textinput_Type_Text_Password_Hidden);
+            Ignore := SDL_SetBooleanProperty
+              (Props, Autocorrect_Key, Adi.SDL.C_bool'(False));
+         end if;
+         Ignore := Adi.SDL.Video.SDL_StartTextInputWithProperties
+           (W.Internal.win, Props);
+         if Props /= Invalid_Properties then
+            SDL_DestroyProperties (Props);
+         end if;
       else
          Ignore := Adi.SDL.Video.SDL_StopTextInput (W.Internal.win);
       end if;

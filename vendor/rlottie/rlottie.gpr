@@ -1,7 +1,8 @@
+with "../../config/adi2_config.gpr";
 project RLottie is
 
    type Build_Profile_Kind is ("release", "validation", "development");
-   Build_Profile : Build_Profile_Kind := external ("ADI_BUILD_PROFILE", "development");
+   Build_Profile : Build_Profile_Kind := external ("ADI_BUILD_PROFILE", Adi2_Config.Build_Profile);
    Platform_Name := external ("ADI_PLATFORM", "linux");
    User_CXX_Compiler_Switches := External_As_List ("CXXFLAGS", " ");
 

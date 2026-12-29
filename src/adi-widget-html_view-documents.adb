@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Ada.Unchecked_Deallocation;
+with Adi.Build_Target;
 with Adi.Value_Arenas;
 
 package body Adi.Widget.Html_View.Documents is
@@ -106,6 +107,10 @@ package body Adi.Widget.Html_View.Documents is
       Pin_Widget (B.Owner.View.all, B.View_Id);
       B.Outermost := B.Owner.Borrows = 0;
       B.Owner.Borrows := B.Owner.Borrows + 1;
+      if B.Outermost then
+         --  The document's depth may overflow the stack.
+         Adi.Build_Target.Reserve_Handler_Stack;
+      end if;
    end Initialize;
 
    --  The pin goes last: the view may go with it.

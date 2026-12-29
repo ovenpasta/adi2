@@ -9,4 +9,7 @@ package Adi.Build_Target is
    subtype Render_Driver is Render_Driver_Kind
      with Static_Predicate =>
        Render_Driver in Metal | OpenGL | OpenGLES2 | Vulkan | GPU | Software;
+
+   --  Nothing: only Windows needs it.
+   procedure Reserve_Handler_Stack is null;
 end Adi.Build_Target;

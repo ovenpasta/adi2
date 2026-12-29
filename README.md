@@ -26,6 +26,7 @@ A widget toolkit written in Ada on SDL3: CSS styling with live reload, XML layou
 - **HiDPI units.** `dp`/`dip` for layout, `rem` for typography, `pix` for one renderer pixel exactly, and `px`, which follows the display scale or not, as `Set_Px_Maps_To_Dip` says. See [`docs/css_styling.md`](docs/css_styling.md).
 - **Introspection.** A development-only MCP bridge lets an editor or an assistant screenshot the running app, walk the widget tree, and drive it: clicking buttons, typing into inputs, moving focus, reading performance counters.
 - **The browser.** The examples compile to WebAssembly with GNAT-LLVM and Emscripten: [live examples](https://pizzahack.eu/adi2/demo/), and [`wasm/`](wasm/) for the build.
+- **Android.** The same examples run as an app on Android 10 and later, with touch and the screen keyboard, built by GNAT-LLVM and the NDK without Gradle: [`android/`](android/).
 
 ### What it costs to ship
 
@@ -43,7 +44,7 @@ Metal, from the same source.
 | Ship size | <10 MB, one file | ~15–30 MB static; otherwise a Qt runtime alongside | ~20 MB+, engine plus a data directory | ~100 MB+, bundling Chromium and Node |
 | Runtime | self-contained | Qt libraries and plugins | Flutter engine; GTK3 on Linux | Chromium and Node |
 | Graphics | SDL renderer, software fallback included | GPU or raster backends | Skia or Impeller, GPU expected | GPU stack and compositor |
-| Portability | Windows XP+, macOS, Linux, WebAssembly | Windows 10+, macOS, Linux, mobile, embedded | Windows 10+, macOS, Linux, mobile, web | Windows 10+, macOS, Linux |
+| Portability | Windows XP+, macOS, Linux, WebAssembly, Android 10+ | Windows 10+, macOS, Linux, mobile, embedded | Windows 10+, macOS, Linux, mobile, web | Windows 10+, macOS, Linux |
 | Language | Ada | C++ | Dart | JavaScript |
 | Memory safety | checked, deterministic reclamation | manual | garbage-collected | garbage-collected |
 | Styling | CSS | QSS | Dart widget code | CSS |
@@ -281,7 +282,7 @@ Proposals go through an issue; [`CONTRIBUTING.md`](CONTRIBUTING.md) has the poli
 
 ## Supported platforms
 
-Tested on **GNU/Linux**, **Windows** (XP, 7, 8, 10, 11, via MinGW), **macOS**, and **WebAssembly** (Emscripten). Anywhere else GNAT and SDL3 build should follow, the BSDs among them.
+Tested on **GNU/Linux**, **Windows** (XP, 7, 8, 10, 11, via MinGW), **macOS**, **WebAssembly** (Emscripten), and **Android** (12, on one arm64 phone). Anywhere else GNAT and SDL3 build should follow, the BSDs among them.
 
 Rendering goes through the SDL renderer abstraction, so it takes hardware acceleration where the machine offers it and falls back to software where it does not. That is what puts the same binary on Windows XP and on a current desktop.
 

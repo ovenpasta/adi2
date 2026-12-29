@@ -148,14 +148,15 @@ The array at `EXAMPLE_KINDS=(`:
   image_example
 ```
 
-## 8. Gallery and wasm
+## 8. Gallery, wasm and Android
 
 An example that calls `Adi.MCP.Initialize` is captured by
 `tools/capture_screenshots.py <name>` into `examples/screenshots/`, and its
 images get lines in `docs/gallery.md`. One taller than a screen also needs a
 `MULTI_SHOT` entry in the script, naming each scrolled capture. One that
 builds for wasm goes in the showcase list in `wasm/Makefile` and the example
-picker in `wasm/site/index.html`.
+picker in `wasm/site/index.html`. One that fits a phone goes in
+`SHOWCASE_EXAMPLES` in `android/Makefile`.
 
 ## 9. Build and run
 
@@ -171,7 +172,8 @@ Or build every example with `tools/build_examples.sh`.
 
 ## Checklist
 
-Six registration sites, plus the sources themselves, the gallery and wasm.
+Six registration sites, plus the sources themselves, the gallery, wasm and
+Android.
 
 | Step | File | What to add |
 |------|------|-------------|
@@ -187,3 +189,4 @@ Six registration sites, plus the sources themselves, the gallery and wasm.
 | Bundle gen | `tools/generate_example_bundles.sh` | A copy of the existing generate block (if bundling assets) |
 | Gallery | `examples/screenshots/`, `docs/gallery.md` | Captured images and their lines (if MCP-enabled); `MULTI_SHOT` entry if taller than a screen |
 | Wasm | `wasm/Makefile`, `wasm/site/index.html` | Showcase list entry, picker option (if it builds for wasm) |
+| Android | `android/Makefile` | `SHOWCASE_EXAMPLES` entry |

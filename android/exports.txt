@@ -1,0 +1,2 @@
+SDL_main
+Java_adi_android_AdiActivity_requestClose

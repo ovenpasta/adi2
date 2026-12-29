@@ -54,6 +54,10 @@ tools/__pycache__/
 /wasm/dist/
 /wasm/alire/
 
+# Android build artifacts (android/README.md)
+/android/build/
+/android/alire/
+
 # Adi.Log writes here when the platform has no console.
 debug.log
 /vendor/wuffada/obj/

@@ -1,0 +1,45 @@
+--  The Adi library for Android, compiled with GNAT-LLVM. Independent of
+--  the desktop ../adi.gpr, whose C++ part (rlottie) and generated
+--  configuration this toolchain cannot use: the Makefile here compiles
+--  rlottie with the NDK. One library for each ABI and profile.
+
+with "adi_wuffada.gpr";
+
+library project Adi_Android is
+
+   Profile : Adi_Wuffada.Profile_Kind := Adi_Wuffada.Profile;
+   Build   := Adi_Wuffada.Build;
+
+   for Languages use ("Ada", "C");
+   for Source_Dirs use
+     ("src/lib",
+      "../src",
+      "../src/svg",
+      "../src/vg",
+      "../src/mcp_stub",
+      "../config/posix",
+      "../config/" & Profile,
+      "../vendor/json-ada/src");
+   for Object_Dir use Build & "/adi/obj";
+   for Library_Dir use Build & "/adi/lib";
+   for Library_Name use "adi";
+   for Library_Kind use "static-pic";
+   for Create_Missing_Dirs use "True";
+
+   Profile_Switches := ();
+   case Profile is
+      when "release"     => Profile_Switches := ("-O2", "-gnatn");
+      when "development" => Profile_Switches := ("-O1", "-gnata");
+   end case;
+
+   --  No -gnatW8, as in ../wasm: generated packages hold raw UTF-8
+   Ada_Switches := Profile_Switches &
+     ("-g", "-gnat2022", "-gnatX0", "-gnatef", "-fstack-check",
+      "-fno-omit-frame-pointer");
+
+   package Compiler is
+      for Default_Switches ("Ada") use Ada_Switches;
+      for Default_Switches ("C") use ("-O2", "-g", "-Wall", "-Wextra");
+   end Compiler;
+
+end Adi_Android;

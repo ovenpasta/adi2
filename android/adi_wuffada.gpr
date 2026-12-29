@@ -1,0 +1,42 @@
+--  wuffada's image decoders for Android, with the switches of
+--  ../vendor/wuffada/wuffada.gpr but -g: LLVM 21 crashes on the debug
+--  information of the decoders (README.md). The scalar versions: the
+--  others are for x86-64.
+
+library project Adi_Wuffada is
+
+   type ABI_Kind is ("arm64-v8a", "armeabi-v7a", "x86_64");
+   ABI : ABI_Kind := external ("ANDROID_ABI", "arm64-v8a");
+
+   type Profile_Kind is ("release", "development");
+   Profile : Profile_Kind := external ("ADI_BUILD_PROFILE", "development");
+
+   Build := external ("BUILD_DIR", "obj") & "/" & ABI & "/" & Profile;
+   Dir   := "../vendor/wuffada/";
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     (Dir & "src/root", Dir & "src/base", Dir & "src/pixel", Dir & "src/ycck",
+      Dir & "src/token", Dir & "src/runtime", Dir & "target", Dir & "gen",
+      Dir & "gen/scalar");
+   for Object_Dir use Build & "/wuffada/obj";
+   for Library_Dir use Build & "/wuffada/lib";
+   for Library_Name use "wuffada";
+   for Library_Kind use "static-pic";
+   for Create_Missing_Dirs use "True";
+
+   Profile_Switches := ();
+   case Profile is
+      when "release" =>
+         Profile_Switches := ("-gnatp");
+      when "development" =>
+         Profile_Switches := ("-gnata", "-gnato", "-gnatVa", "-fstack-check");
+   end case;
+
+   package Compiler is
+      for Default_Switches ("Ada") use Profile_Switches &
+        ("-O2", "-gnat2022",
+         "-gnatec=" & Project'Project_Dir & "../vendor/wuffada/gnat.adc");
+   end Compiler;
+
+end Adi_Wuffada;

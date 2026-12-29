@@ -1,0 +1,16 @@
+name = "adi2_android"
+description = "Android build of the Adi2 examples (GNAT-LLVM, Android NDK)"
+version = "0.9.0"
+
+authors = ["Aldo Nicolas Bruno"]
+maintainers = ["Aldo Nicolas Bruno <ovenpasta@pizzahack.eu>"]
+maintainers-logins = ["ovenpasta"]
+licenses = "Apache-2.0"
+project-files = ["adi_android.gpr"]
+
+#  The toolchain only: the Makefile builds, under alr exec (README.md)
+[configuration]
+disabled = true
+
+[[depends-on]]
+gnat_llvm = "^16.1.7"

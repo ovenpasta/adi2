@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Makefile fills in the @NAMES@ -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="@APP_ID@"
+    android:versionCode="@APP_VERSION_CODE@"
+    android:versionName="@APP_VERSION@">
+  <uses-sdk android:minSdkVersion="@MIN_API@" android:targetSdkVersion="35" />
+  <uses-feature android:glEsVersion="0x00020000" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <application
+      android:label="@APP_LABEL@"
+      android:icon="@drawable/icon"
+      android:theme="@style/Adi"
+      android:allowBackup="false"
+      android:enableOnBackInvokedCallback="false"
+      android:extractNativeLibs="false">
+    <!-- LIST: left out for one program, whose AdiActivity is the launcher -->
+    <activity
+        android:name="adi.android.ProgramsActivity"
+        android:theme="@style/Programs"
+        android:launchMode="singleTop"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <!-- END LIST -->
+    <!-- configChanges: all that SDL handles, so nothing recreates it -->
+    <activity
+        android:name="adi.android.AdiActivity"
+        android:process=":adi"
+        android:launchMode="singleTop"
+        android:alwaysRetainTaskState="true"
+        android:configChanges="mcc|mnc|layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
+        android:windowSoftInputMode="adjustResize"
+        android:exported="@SINGLE@">
+      <!-- SINGLE -->
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <!-- END SINGLE -->
+    </activity>
+  </application>
+</manifest>

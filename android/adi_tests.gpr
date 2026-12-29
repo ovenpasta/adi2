@@ -1,0 +1,53 @@
+--  Adi's headless tests (../tests) and the examples as static executables,
+--  which run on an x86_64 Linux PC as they are, and on a device without an
+--  app. check.sh builds and runs them.
+
+with "adi_android.gpr";
+
+project Adi_Tests is
+
+   type Suite_Kind is ("tests", "examples");
+   Suite : Suite_Kind := external ("ADI_SUITE", "tests");
+
+   --  -gnatW8 for the tests, as in ../tests/tests.gpr, but not for the
+   --  examples, whose generated packages hold raw UTF-8
+   Suite_Dirs     := ();
+   Suite_Switches := ();
+   case Suite is
+      when "tests" =>
+         Suite_Dirs     := ("../tests/src", "../tests/generated");
+         Suite_Switches := ("-gnata", "-gnatW8");
+      when "examples" =>
+         Suite_Dirs     := ("src/app", "../examples", "../examples/generated");
+   end case;
+
+   for Languages use ("Ada", "C");
+   for Source_Dirs use ("src/tests") & Suite_Dirs;
+   for Object_Dir use Adi_Android.Build & "/tests/obj-" & Suite;
+   for Exec_Dir use Adi_Android.Build & "/tests/bin";
+   for Create_Missing_Dirs use "True";
+   for Main use external_as_list ("ADI_TEST_MAINS", " ");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        Adi_Android.Compiler'Default_Switches ("Ada") & Suite_Switches;
+      for Default_Switches ("C") use
+        Adi_Android.Compiler'Default_Switches ("C");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-E");
+   end Binder;
+
+   --  SDL names functions of Android's libraries, which have no static
+   --  version, and calls Java. Its dummy video driver needs none of them but
+   --  what src/tests/no_java.c has. A test may define an SDL function itself,
+   --  before SDL does.
+   package Linker is
+      for Default_Switches ("Ada") use
+        ("-static", "-Wl,--unresolved-symbols=ignore-all",
+         "-Wl,--allow-multiple-definition")
+        & external_as_list ("ADI_TEST_LIBS", " ");
+   end Linker;
+
+end Adi_Tests;

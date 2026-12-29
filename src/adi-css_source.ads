@@ -19,12 +19,20 @@ package Adi.CSS_Source is
    type Static_Style_Entry is private;
    type Static_Style_Entry_Array is array (Positive range <>) of Static_Style_Entry;
 
+   --  The styles a stylesheet gives one selector. With Media, a media
+   --  query list, they apply only while it holds of the window: the one
+   --  Attach_Window named, else the last to change size. Its sizes are
+   --  in dp whatever px means in a style; Adi.CSS_Media lists what it
+   --  may ask.
    function Class_Entry (Name : String;
-                         Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry;
+                         Styles : Adi.Widget.Part_Style_Array;
+                         Media  : String := "") return Static_Style_Entry;
    function Id_Entry (Name : String;
-                      Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry;
+                      Styles : Adi.Widget.Part_Style_Array;
+                      Media  : String := "") return Static_Style_Entry;
    function Tag_Entry (Name : String;
-                       Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry;
+                       Styles : Adi.Widget.Part_Style_Array;
+                       Media  : String := "") return Static_Style_Entry;
 
    type Style_Source is tagged private;
 
@@ -217,6 +225,10 @@ package Adi.CSS_Source is
    --  Currently propagates: root font size (`:root { font-size: ... }`).
    --  Applied immediately and again on every CSS reload or static update.
    --  Properties absent from the CSS leave the window unchanged.
+   --
+   --  A stylesheet with an @media on the window's size turns the window's
+   --  Set_Enforce_Layout_Min_Size off, once: the minimum of the layout in
+   --  force would keep the window from reaching another.
    procedure Attach_Window
      (Source : in out Style_Source;
       W      : Adi.Window.Window_Handle);
@@ -296,6 +308,7 @@ private
       Kind   : Adi.CSS_Parser.Selector_Kind := Adi.CSS_Parser.Class_Selector;
       Name   : Ada.Strings.Unbounded.Unbounded_String;
       Styles : Adi.Widget.Part_Style_Array := Adi.Widget.Empty_Part_Styles;
+      Media  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    type Dynamic_Entry_Kind is (File_Entry, String_Entry);

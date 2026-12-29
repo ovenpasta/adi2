@@ -36,3 +36,4 @@ generate_if_needed "$CSS_DIR/widget_property.css" "$OUT_DIR/widget_property_styl
   --properties-package Test_Properties
 generate_if_needed "$CSS_DIR/widget_property_static.css" "$OUT_DIR/widget_property_static_styles.ads" "Widget_Property_Static_Styles" \
   --properties-package Test_Properties
+generate_if_needed "$CSS_DIR/media.css" "$OUT_DIR/media_styles.ads" "Media_Styles"

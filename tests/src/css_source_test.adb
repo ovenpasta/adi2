@@ -16,6 +16,8 @@ with Adi.Widget; use Adi.Widget;
 with Adi.Widget.Box; use Adi.Widget.Box;
 with Adi.Widget.Label; use Adi.Widget.Label;
 with Adi.Widget_Styles; use Adi.Widget_Styles;
+with Adi.Window;
+with Media_Styles;
 with Test_Support; use Test_Support;
 with Adi.OS;
 
@@ -926,6 +928,73 @@ begin
       Assert (OK and then Reloaded, "the file entry is still watched");
       Assert (Opacity_Of (W) = 0.9, "and its new content is in force");
       Assert (Opacity_Of (T) = 0.5, "the text entry survived the reload");
+   end;
+
+   Section ("@media follows the window, live and generated alike");
+
+   declare
+      use Adi.CSS_Source;
+      Win    : Adi.Window.Window_Handle :=
+        Adi.Window.Create_Window_Handle
+          ("media", Size_2D'(Width => 800.0, Height => 600.0));
+      Live, Fixed : aliased Style_Source;
+      Panels, Onlys : array (1 .. 2) of Box_Handle;
+      OK     : Boolean;
+      Seen   : Adi.CSS_Source.Testing.Count;
+
+      procedure Set_Up (Source : in out Style_Source; I : Positive) is
+      begin
+         Panels (I) := Create_Handle;
+         Onlys (I) := Create_Handle;
+         Bind_Class (Source, "panel", +Panels (I));
+         Bind_Class (Source, "only", +Onlys (I));
+         Attach_Window (Source, Win);
+      end Set_Up;
+
+      procedure Check (W, H, Width : Pixel_Type; Only : Order_Value; What : String) is
+      begin
+         Adi.Window.Handle_Resize (Win, (Width => W, Height => H));
+         for I in Panels'Range loop
+            declare
+               P : constant Resolved_Style :=
+                 Get_Resolved_Part_Style (+Panels (I), Main_Part);
+               Which : constant String :=
+                 What & (if I = 1 then " (live)" else " (generated)");
+            begin
+               Assert (P.Width.Size.Amount = Float (Width), Which & ": width");
+               Assert (P.Order = 3, Which & ": the rule after the block wins");
+               Assert (Get_Resolved_Part_Style (+Onlys (I), Main_Part).Order = Only,
+                       Which & ": a class only @media names");
+            end;
+         end loop;
+      end Check;
+   begin
+      Set_Dynamic_Sources (Live, [CSS_File ("tests/css/media.css")], OK);
+      Assert (OK, "a sheet with @media loads");
+      Set_Mode (Live, Dynamic_Mode, OK);
+      Media_Styles.Register_Selectors (Fixed);
+      Set_Mode (Fixed, Static_Mode, OK);
+      Set_Up (Live, 1);
+      Set_Up (Fixed, 2);
+
+      Check (601.0, 500.0, 240.0, 0, "above the breakpoint");
+      Check (600.0, 500.0, 100.0, 7, "at it");
+      Seen := Adi.CSS_Source.Testing.Reapply_Count;
+      Check (500.0, 400.0, 100.0, 7, "below it");
+      Assert (Adi.CSS_Source.Testing.Reapply_Count = Seen,
+              "a size that changes no answer restyles nothing");
+      Check (800.0, 900.0, 50.0, 0, "portrait");
+      Check (900.0, 800.0, 240.0, 0, "and landscape again");
+
+      Adi.Window.Set_UI_Scale (Win, 2.0);
+      Check (1000.0, 700.0, 100.0, 7, "at twice the scale, 500 wide");
+      Adi.Window.Set_UI_Scale (Win, 1.0);
+
+      Assert (not Adi.Window.Get_Enforce_Layout_Min_Size (Win),
+              "the layout's minimum no longer holds the window");
+      Destroy (Live);
+      Destroy (Fixed);
+      Adi.Window.Destroy (Win);
    end;
 
    Finish;

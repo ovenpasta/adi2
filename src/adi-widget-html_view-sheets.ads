@@ -25,7 +25,4 @@ private package Adi.Widget.Html_View.Sheets is
      (Self     : in out Html_View;
       CSS_Text : String);
 
-   --  Whether a media query's answer can change with the view's size.
-   function Sized_Query (Media : String) return Boolean;
-
 end Adi.Widget.Html_View.Sheets;

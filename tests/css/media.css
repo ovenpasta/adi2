@@ -1,0 +1,14 @@
+.panel { width: 240px; order: 1; }
+
+@media (max-width: 600px) {
+  .panel { width: 100px; order: 2; }
+  .panel:hover { opacity: 0.5; }
+  .only { order: 7; }
+}
+
+@media (orientation: portrait) and (min-width: 700px) {
+  .panel { width: 50px; }
+}
+
+/* After the blocks, so it wins at any size. */
+.panel { order: 3; }

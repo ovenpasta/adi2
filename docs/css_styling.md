@@ -1395,6 +1395,34 @@ and remember nothing, so they are unaffected by the limit.
 
 ---
 
+## Media Queries
+
+```css
+.cases { flex-direction: row; }
+@media (max-width: 480px) { .cases { flex-direction: column; } }
+```
+
+A widget stylesheet's `@media` is asked about the window its source is
+attached to (`Attach_Window`; a generated XML UI does it), else the last
+window to change size. Widgets are restyled when a resize or a new scale
+changes an answer. Sizes are in `dp` whatever `px` means in a style, and
+are written `px`, `em` or `rem`: a query with another unit does not hold.
+Features: `width`, `height`, `aspect-ratio`, `orientation`, `resolution`
+and the rest `Adi.CSS_Media` lists.
+
+A sheet that asks about the size turns the window's
+`Set_Enforce_Layout_Min_Size` off when it is attached: the minimum of the
+wide layout would keep the window from reaching the narrow one. Content
+that does not fit is then cut off; turn it back on after `Attach_Window`
+to keep the minimum.
+
+`css_to_ada.py` registers the rules of a block with their query
+(`Class_Entry (.., Media => ..)`), in constants numbered per selector
+(`Cases_Class_2_Part_Styles`). Code that takes a generated constant
+directly gets the rules before any `@media` alone.
+
+---
+
 ## Custom Properties
 
 Custom properties are resolved at parse time, in both the Python generator and the Ada runtime parser, before any rule processing.
@@ -2291,7 +2319,8 @@ differ:
 |---|---|---|
 | Selectors | one compound: tag, `.class`, `#id`, `::part`, pseudo-classes, `[property]` | `Adi.HTML_Selectors`: combinators, `[attr]` operators, `:is()`, `:where()`, `:not()`, `:has()`, escapes |
 | `!important` | value applied, importance reported and ignored | wins over the cascade and the `style` attribute |
-| `@media` and other at-rules | reported and dropped, a block with what it nests | `@media` resolved against the view; `@layer` applied; the rest dropped |
+| `@media` | resolved against the window | resolved against the view |
+| Other at-rules | reported and dropped, a block with what it nests | `@layer` and `@supports` applied; the rest dropped |
 | What is dropped | reported (runtime warning, `css_to_ada.py` diagnostic) | dropped quietly: the CSS is written for browsers |
 | `inherit` | into parts only | from the parent element |
 | `display: table`, `inline-table`, `table-caption`, `contents` | refused (runtime report, `html-view-only` diagnostic) | sized to content; `contents` makes no box |
@@ -2314,7 +2343,7 @@ so a feature the HTML view has and widgets do not never passes silently.
 ## Limitations
 
 - **Selectors are one compound** — a widget's tag, classes, id, `[property]` conditions and pseudo-classes. Descendant and child combinators (`.parent .child`, `.parent > .child`) are outside the grammar
-- **`@media`** is outside the grammar of widget stylesheets; the HTML view resolves it (`docs/html_view_spec.md`)
+- **`@media`** holds rules alone: a `:root` or an at-rule in it, and an `@media` inside a rule, are reported and dropped. `prefers-color-scheme` is always `light`
 - **One `box-shadow` per rule** — of a comma-separated list, the first shadow is drawn
 - **16 tracks** — a template past `Max_Grid_Tracks` keeps its count and drops its sizes
 - **Line names are bounded** — `Adi.Grid_Lines`' limits (`docs/limits.md`): a track list past them is invalid and dropped, and so is an area name or a placement name longer than `Max_Name_Length`. Lines naming a name share a store (`Max_Grid_Line_Values`), as do items' sets of four (`Max_Grid_Line_Sets`): past them a new placement is dropped, or an item's lines read as unnamed

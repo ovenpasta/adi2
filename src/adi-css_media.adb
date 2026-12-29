@@ -11,6 +11,7 @@ with Adi.CSS_Calc;
 with Adi.CSS_Parser;
 with Adi.CSS_Styles;
 with Adi.HTML_Selectors;
+with Adi.Log;
 
 package body Adi.CSS_Media is
 
@@ -512,6 +513,15 @@ package body Adi.CSS_Media is
       end loop;
       return One_Query (Query (Start .. Query'Last), View);
    end Matches;
+
+   function Sized_Query (Query : String) return Boolean is
+      L : constant String := Ada.Characters.Handling.To_Lower (Query);
+   begin
+      return Ada.Strings.Fixed.Index (L, "width") > 0
+        or else Ada.Strings.Fixed.Index (L, "height") > 0
+        or else Ada.Strings.Fixed.Index (L, "aspect") > 0
+        or else Ada.Strings.Fixed.Index (L, "orientation") > 0;
+   end Sized_Query;
 
    ---------------------------------------------------------------------------
    --  Supports conditions
@@ -1125,6 +1135,92 @@ package body Adi.CSS_Media is
    function Apply (CSS : String; View : Viewport) return String is
      (Apply_Nested (CSS, View, 0, In_Rule => False));
 
+   function Apply_To_Widgets (CSS : String; View : Viewport) return String is
+      Result : Unbounded_String;
+
+      --  Built on the heap: a name may be as long as its sheet.
+      procedure Report (What : String) is
+         Message : Unbounded_String := To_Unbounded_String ("css: ");
+      begin
+         Append (Message, What);
+         Append (Message, " inside @media is outside a widget stylesheet's"
+                          & " grammar; it is dropped");
+         Adi.Log.Warning (To_String (Message));
+      end Report;
+
+      procedure Copy (Text : String) is
+      begin
+         Append (Result, Text);
+      end Copy;
+
+      --  Rules of a block that holds, any :root left out.
+      procedure Copy_Rules (Text : String) is
+         I : Positive := Text'First;
+         K : Positive;
+      begin
+         while I <= Text'Last loop
+            K := Skip_Literal (Text, I);
+            if K = I
+              and then I + 4 <= Text'Last
+              and then Text (I .. I + 4) = ":root"
+            then
+               Report (":root");
+               K := Natural'Max
+                 (I + 4, Ada.Strings.Fixed.Index (Text (I .. Text'Last), "}"));
+               I := K + 1;
+            else
+               K := Positive'Max (K, I + 1);
+               Append (Result, Text (I .. K - 1));
+               I := K;
+            end if;
+         end loop;
+      end Copy_Rules;
+
+      procedure Refuse
+        (Name, Prelude : String;
+         Has_Body      : Boolean;
+         Body_Text     : String;
+         Nested        : Boolean)
+      is
+         pragma Unreferenced (Prelude, Has_Body, Body_Text, Nested);
+         At_Name : Unbounded_String := To_Unbounded_String ("@");
+      begin
+         Append (At_Name, Name);
+         Report (To_String (At_Name));
+      end Refuse;
+
+      procedure Take_Rules is new Walk (Copy_Rules, Refuse);
+
+      procedure Visit
+        (Name, Prelude : String;
+         Has_Body      : Boolean;
+         Body_Text     : String;
+         Nested        : Boolean) is
+      begin
+         if Name = "media" and then Has_Body and then not Nested then
+            if Matches (Prelude, View) then
+               Take_Rules (Body_Text, In_Rule => False);
+            end if;
+         else
+            Append (Result, '@');
+            Append (Result, Name);
+            Append (Result, Prelude);
+            if Has_Body then
+               Append (Result, '{');
+               Append (Result, Body_Text);
+               Append (Result, '}');
+            elsif not Nested then
+               Append (Result, ';');
+            end if;
+         end if;
+      end Visit;
+
+      procedure Run is new Walk (Copy, Visit);
+   begin
+      Run (CSS, In_Rule => False);
+      return To_String (Result);
+   end Apply_To_Widgets;
+
    function Queries (CSS : String) return Query_List is
       Result : Query_List;
 
@@ -1166,5 +1262,8 @@ package body Adi.CSS_Media is
       end loop;
       return To_String (R);
    end Answers;
+
+   function Sized (Q : Query_List) return Boolean is
+     (for some Query of Q.Items => Sized_Query (Query));
 
 end Adi.CSS_Media;

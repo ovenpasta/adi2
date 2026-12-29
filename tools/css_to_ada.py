@@ -688,6 +688,10 @@ class ParsedSelector:
 class ParsedRule:
     selector: ParsedSelector
     properties: dict[str, str]
+    #  The @media block it is in, by its number in the sheet, and that
+    #  block's query list. 0 for none.
+    media_block: int = 0
+    media: str = ""
 
 
 @dataclass
@@ -728,6 +732,19 @@ class WidgetStyleGroup:
     name: str
     selector_type: str = "class"
     parts: dict[str, PartStyleGroup] = field(default_factory=dict)
+    media_block: int = 0
+    media: str = ""
+    #  Which of its selector's groups, in sheet order
+    number: int = 1
+
+    @property
+    def bundle(self) -> str:
+        """The start of its constants' names: numbered but for a
+        selector's first group outside @media."""
+        name = f"{to_ada_identifier(self.name)}_{selector_label(self.selector_type)}"
+        if self.number == 1 and not self.media:
+            return name
+        return f"{name}_{self.number}"
 
 
 #  Adi.Widget_Styles.Max_Style_Rules in src/adi-widget_styles.ads. A
@@ -2882,8 +2899,61 @@ def parse_flex_shorthand(value: str):
     return (grow, shrink, basis)
 
 
+#  Adi.CSS_Media.Apply_To_Widgets
+MEDIA_MARK = "@adi-media"
+
+
+def mark_media(css: str, diagnostics: list) -> tuple[str, list[str]]:
+    """The sheet with each @media block outside any other replaced by its
+    rules, a MEDIA_MARK statement before them naming the block's number
+    and one after them naming 0; and the blocks' query lists. A :root rule
+    or an at-rule in the block is dropped and reported."""
+    out: list[str] = []
+    queries: list[str] = []
+    pos = 0
+    n = len(css)
+    while pos < n:
+        stop = _item_end(css, pos, n - 1)
+        if stop >= n or css[stop] != "{":
+            out.append(css[pos:stop + 1])
+            pos = stop + 1
+            continue
+        close = _block_close(css, stop, n - 1)
+        m = re.match(r"\s*@media(?![\w-])", css[pos:stop], re.IGNORECASE)
+        if m:
+            queries.append(" ".join(css[pos + m.end():stop].split()))
+            out.append(f"{MEDIA_MARK} {len(queries)};")
+            out.append(_media_rules(css[stop + 1:close], diagnostics))
+            out.append(f"{MEDIA_MARK} 0;")
+        else:
+            out.append(css[pos:close + 1])
+        pos = close + 1
+    return "".join(out), queries
+
+
+def _media_rules(css: str, diagnostics: list) -> str:
+    out: list[str] = []
+    pos = 0
+    n = len(css)
+    while pos < n:
+        stop = _item_end(css, pos, n - 1)
+        block = stop < n and css[stop] == "{"
+        end = _block_close(css, stop, n - 1) if block else stop
+        head = css[pos:stop].strip()
+        if head.startswith("@") or head == ":root":
+            diagnostics.append(CssDiagnostic(
+                code="unsupported-at-rule",
+                message=f"'{head}' inside @media is outside a widget"
+                        " stylesheet's grammar; it is dropped",
+                selector=head))
+        else:
+            out.append(css[pos:end + 1])
+        pos = end + 1
+    return "".join(out)
+
+
 def _drop_at_rules(css: str, diagnostics: list) -> str:
-    """The sheet without its at-rules (@media, @supports, @import, ...),
+    """The sheet without its at-rules (@supports, @import, ...),
     each reported: outside a widget stylesheet's grammar, as
     Adi.CSS_Parser has it. A block goes with the blocks nested in it, a
     statement to its ';'."""
@@ -2895,6 +2965,11 @@ def _drop_at_rules(css: str, diagnostics: list) -> str:
         j = i
         while j < n and css[j].isspace():
             j += 1
+        if j < n and css.startswith(MEDIA_MARK, j):
+            stop = css.index(";", j)
+            out.append(css[i:stop + 1])
+            i = stop + 1
+            continue
         if j < n and css[j] == "@":
             brace = css.find("{", j)
             semi = css.find(";", j)
@@ -4160,6 +4235,7 @@ def parse_stylesheet_with_diagnostics(
     diagnostics: list[CssDiagnostic] = []
 
     css_content = strip_comments(css_content)
+    css_content, media_queries = mark_media(css_content, diagnostics)
 
     # Preprocess custom properties (@property, :root, var())
     css_content, variables, root_properties, var_diagnostics = (
@@ -4218,8 +4294,14 @@ def parse_stylesheet_with_diagnostics(
     # Find all rules
     rule_pattern = re.compile(r'([^{}]+)\{([^{}]*)\}', re.DOTALL)
 
+    media_block = 0
     for match in rule_pattern.finditer(css_content):
         selector_str = match.group(1).strip()
+        #  The marks before a rule: the last says where it is
+        while selector_str.startswith(MEDIA_MARK):
+            mark, _, selector_str = selector_str.partition(";")
+            media_block = int(mark[len(MEDIA_MARK):])
+            selector_str = selector_str.strip()
         properties_str = match.group(2).strip()
 
         segments = [part.strip() for part in _split_selector_list(selector_str)]
@@ -4307,7 +4389,10 @@ def parse_stylesheet_with_diagnostics(
                         )
                     )
 
-            rules.append(ParsedRule(selector=selector, properties=properties))
+            rules.append(ParsedRule(
+                selector=selector, properties=properties,
+                media_block=media_block,
+                media=media_queries[media_block - 1] if media_block else ""))
 
     return ParsedStylesheet(
         rules=rules,
@@ -4329,8 +4414,10 @@ def parse_css(css_content: str) -> list[ParsedRule]:
 
 
 def group_rules_by_widget(rules: list[ParsedRule]) -> dict[str, WidgetStyleGroup]:
-    """Group rules by selector type + widget name"""
+    """Group rules by selector type + widget name. A selector with rules in
+    an @media block has a group for them, and another for those after it."""
     groups: dict[str, WidgetStyleGroup] = {}
+    current: dict[str, WidgetStyleGroup] = {}
     
     for rule in rules:
         name = rule.selector.name
@@ -4338,10 +4425,15 @@ def group_rules_by_widget(rules: list[ParsedRule]) -> dict[str, WidgetStyleGroup
         part_kind = rule.selector.part_kind
         key = f"{selector_type}:{name}"
         
-        if key not in groups:
-            groups[key] = WidgetStyleGroup(name=name, selector_type=selector_type)
-        
-        group = groups[key]
+        group = current.get(key)
+        if group is None or group.media_block != rule.media_block:
+            number = 1 if group is None else group.number + 1
+            group = WidgetStyleGroup(
+                name=name, selector_type=selector_type,
+                media_block=rule.media_block, media=rule.media, number=number)
+            current[key] = group
+            groups[key if number == 1 else f"{key}:{number}"] = group
+
         if part_kind not in group.parts:
             group.parts[part_kind] = PartStyleGroup(part_kind=part_kind)
         part_group = group.parts[part_kind]
@@ -5992,15 +6084,15 @@ def selector_label(selector_type: str) -> str:
     return "Class"
 
 
-def style_name_prefix(ada_name: str, selector_type: str, part_kind: str) -> str:
+def style_name_prefix(group: "WidgetStyleGroup", part_kind: str) -> str:
     """Name prefix for generated style constants."""
-    base = f"{ada_name}_{selector_label(selector_type)}"
+    base = group.bundle
     return base if part_kind == "Main_Part" else f"{base}_{part_label(part_kind)}"
 
 
-def widget_style_const_name(ada_name: str, selector_type: str, part_kind: str) -> str:
+def widget_style_const_name(group: "WidgetStyleGroup", part_kind: str) -> str:
     """Generated Widget_Style constant name for this widget part."""
-    prefix = style_name_prefix(ada_name, selector_type, part_kind)
+    prefix = style_name_prefix(group, part_kind)
     return f"{prefix}_Widget"
 
 
@@ -6115,8 +6207,6 @@ def generate_style_declarations(groups: dict[str, WidgetStyleGroup],
 
     for _group_key, group in groups.items():
         widget_name = group.name
-        sel_label = selector_label(group.selector_type)
-        ada_name = to_ada_identifier(widget_name)
         part_items = sorted(
             group.parts.items(),
             key=lambda kv: (0 if kv[0] == "Main_Part" else 1, kv[0])
@@ -6124,7 +6214,7 @@ def generate_style_declarations(groups: dict[str, WidgetStyleGroup],
 
         for part_kind, part_group in part_items:
             part_suffix = "" if part_kind == "Main_Part" else f"::{part_css_name(part_kind)}"
-            ws_name = widget_style_const_name(ada_name, group.selector_type, part_kind)
+            ws_name = widget_style_const_name(group, part_kind)
             where = f"{group.selector_type} '{widget_name}'{part_suffix}"
 
             lines.append(f"{indent}--  Style for {where}")
@@ -6136,9 +6226,9 @@ def generate_style_declarations(groups: dict[str, WidgetStyleGroup],
 
         # Part_Style_Array bundle
         lines.append(f"{indent}--  Part styles bundle for {group.selector_type} '{widget_name}'")
-        lines.append(f"{indent}{ada_name}_{sel_label}_Part_Styles : constant Part_Style_Array := [")
+        lines.append(f"{indent}{group.bundle}_Part_Styles : constant Part_Style_Array := [")
         for part_kind, _part_group in part_items:
-            sn = widget_style_const_name(ada_name, group.selector_type, part_kind)
+            sn = widget_style_const_name(group, part_kind)
             lines.append(
                 f"{indent}   {part_kind} => (Style => {sn}, Enabled => True),"
             )
@@ -6154,9 +6244,11 @@ def selector_entry_exprs(groups: dict[str, WidgetStyleGroup]) -> list[str]:
     entries = []
     for group in groups.values():
         kind = selector_label(group.selector_type)
-        const = f"{to_ada_identifier(group.name)}_{kind}_Part_Styles"
+        media = (f",\n         Media => {ada_string_literal(group.media)}"
+                 if group.media else "")
         entries.append(
-            f'Adi.CSS_Source.{kind}_Entry ("{group.name}", {const})'
+            f'Adi.CSS_Source.{kind}_Entry'
+            f' ("{group.name}", {group.bundle}_Part_Styles{media})'
         )
     return entries
 
@@ -6309,8 +6401,6 @@ def generate_ada_package(
     
     for _group_key, group in groups.items():
         widget_name = group.name
-        sel_label = selector_label(group.selector_type)
-        ada_name = to_ada_identifier(widget_name)
         part_items = sorted(
             group.parts.items(),
             key=lambda kv: (0 if kv[0] == "Main_Part" else 1, kv[0])
@@ -6318,8 +6408,7 @@ def generate_ada_package(
 
         for part_kind, part_group in part_items:
             part_suffix = "" if part_kind == "Main_Part" else f"::{part_css_name(part_kind)}"
-            widget_style_name = widget_style_const_name(
-                ada_name, group.selector_type, part_kind)
+            widget_style_name = widget_style_const_name(group, part_kind)
             where = f"{group.selector_type} '{widget_name}'{part_suffix}"
 
             lines.append(f"   --  Style for {where}")
@@ -6331,10 +6420,10 @@ def generate_ada_package(
 
         # Bundle all known parts for one-call Set_Part_Styles.
         lines.append(f"   --  Part styles bundle for {group.selector_type} '{widget_name}'")
-        lines.append(f"   {ada_name}_{sel_label}_Part_Styles : constant Part_Style_Array :=")
+        lines.append(f"   {group.bundle}_Part_Styles : constant Part_Style_Array :=")
         lines.append(f"     [")
         for part_kind, _part_group in part_items:
-            style_name = widget_style_const_name(ada_name, group.selector_type, part_kind)
+            style_name = widget_style_const_name(group, part_kind)
             lines.append(
                 f"      {part_kind} => (Style => {style_name}, Enabled => True),"
             )
@@ -6391,17 +6480,16 @@ def generate_parent_package(
     for group_key, group in all_groups.items():
         child_pkg = group_to_child[group_key]
         ada_name = to_ada_identifier(group.name)
-        sel_label = selector_label(group.selector_type)
         part_items = sorted(
             group.parts.items(),
             key=lambda kv: (0 if kv[0] == "Main_Part" else 1, kv[0])
         )
 
         for part_kind, _part_group in part_items:
-            ws_name = widget_style_const_name(ada_name, group.selector_type, part_kind)
+            ws_name = widget_style_const_name(group, part_kind)
             lines.append(f"   {ws_name} : Widget_Style renames {child_pkg}.{ws_name};")
 
-        psa_name = f"{ada_name}_{sel_label}_Part_Styles"
+        psa_name = f"{group.bundle}_Part_Styles"
         lines.append(f"   {psa_name} : Part_Style_Array renames {child_pkg}.{psa_name};")
         lines.append("")
 

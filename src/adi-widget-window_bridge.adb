@@ -36,6 +36,20 @@ package body Adi.Widget.Window_Bridge is
       Adi.Widget.Hover_In_Window := Adi.Widget.Hover_Proc (Move);
    end Install_Hover_Mover;
 
+   On_Viewport : Viewport_Notice := null;
+
+   procedure Install_Viewport_Notice (Notice : not null Viewport_Notice) is
+   begin
+      On_Viewport := Notice;
+   end Install_Viewport_Notice;
+
+   procedure Viewport_Changed (W : Adi.Window.Window_Handle) is
+   begin
+      if On_Viewport /= null then
+         On_Viewport (W);
+      end if;
+   end Viewport_Changed;
+
    function Is_Window_Top (H : Widget_Handle) return Boolean is
       Obj : constant Widget_Access := Widget_Stores.Get (H.Id);
    begin

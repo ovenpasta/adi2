@@ -151,6 +151,19 @@ package Grid_Example_Styles is
       others => <>
    ];
 
+   --  Style for class 'cases'
+   Cases_Class_2_Widget : constant Widget_Style :=
+     Style_Of
+        .Flex_Direction (Column)
+     .Build;
+
+   --  Part styles bundle for class 'cases'
+   Cases_Class_2_Part_Styles : constant Part_Style_Array :=
+     [
+      Main_Part => (Style => Cases_Class_2_Widget, Enabled => True),
+      others => <>
+   ];
+
    --  Style for class 'case'
    Case_Class_Widget : constant Widget_Style :=
      Style_Of

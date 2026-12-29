@@ -496,7 +496,7 @@ package body Adi.Widget.Html_View.Parser is
       --  size: as for a link.
       function Fetch_Import (Reference, Media : String) return String is
       begin
-         if Media = "" or else Sized_Query (Media)
+         if Media = "" or else Adi.CSS_Media.Sized_Query (Media)
            or else Adi.CSS_Media.Matches (Media, Media_Viewport (Self))
          then
             declare
@@ -1380,7 +1380,7 @@ package body Adi.Widget.Html_View.Parser is
            and then Last (Template) = 0
            and then Adi.CSS_Imports.Plain_Media (Media)
            and then (Media = ""
-                     or else Sized_Query (Media)
+                     or else Adi.CSS_Media.Sized_Query (Media)
                      or else Adi.CSS_Media.Matches (Media, Media_Viewport (Self)))
          then
             declare

@@ -1316,6 +1316,7 @@ package body Adi.Window is
          W.Store_Index := Natural (Id.Index);
          W.Store_Gen   := Natural (Id.Gen);
       end;
+      Adi.Widget.Window_Bridge.Viewport_Changed (Get_Handle (W.all));
       return Get_Handle (W.all);
    end Adopt_Window;
 
@@ -1829,6 +1830,7 @@ package body Adi.Window is
       Set_Active_UI_Scale (Scale);
       if abs (Get_Active_UI_Scale - Before) > 0.0001 then
          Invalidate_For_Scale_Change (W);
+         Adi.Widget.Window_Bridge.Viewport_Changed (Get_Handle (W));
       end if;
    end Set_UI_Scale;
 
@@ -4393,6 +4395,9 @@ function Get_Size (W : in out Window) return Size_2D is
        Refresh_Viewport_Size (W);
        if Scale_Changed then
           Invalidate_For_Scale_Change (W);
+       end if;
+       if Size_Changed or else Scale_Changed then
+          Adi.Widget.Window_Bridge.Viewport_Changed (Get_Handle (W));
        end if;
     end Handle_Resize;
 

@@ -68,6 +68,11 @@
   flex-shrink: 0;
 }
 
+/* A narrow window has the cases one under the other. */
+@media (max-width: 480px) {
+  .cases { flex-direction: column; }
+}
+
 .case {
   display: flex;
   flex-direction: column;

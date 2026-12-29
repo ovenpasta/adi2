@@ -1677,9 +1677,26 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
             [n for n, _ in css_to_ada.split_declarations("font-family: Bob's;\n order: 2; x: a) ; y: 1")],
             ["font-family", "x", "y"])
 
+    def test_media_blocks_keep_their_rules_in_order(self):
+        sheet, diags = css_to_ada.parse_stylesheet_with_diagnostics(
+            ":root { --c: 4; } .a { order: 1; }"
+            "@media (min-width: 1px),\n print { :root { --c: 9; }"
+            " @media print { .z { order: 1; } } .a { order: var(--c); } .b { order: 2; } }"
+            ".a { order: 3; }")
+        self.assertEqual([d.code for d in diags], ["unsupported-at-rule"] * 2)
+        groups = css_to_ada.group_rules_by_widget(sheet.rules)
+        self.assertEqual(css_to_ada.selector_entry_exprs(groups), [
+            'Adi.CSS_Source.Class_Entry ("a", A_Class_Part_Styles)',
+            'Adi.CSS_Source.Class_Entry ("a", A_Class_2_Part_Styles,\n'
+            '         Media => "(min-width: 1px), print")',
+            'Adi.CSS_Source.Class_Entry ("b", B_Class_1_Part_Styles,\n'
+            '         Media => "(min-width: 1px), print")',
+            'Adi.CSS_Source.Class_Entry ("a", A_Class_3_Part_Styles)'])
+        self.assertEqual([r.properties["order"] for r in sheet.rules], ["1", "4", "2", "3"])
+
     def test_at_rules_are_dropped_and_reported(self):
         rules, diags = css_to_ada.parse_css_with_diagnostics(
-            "@media (min-width: 1px) { .m { order: 2; } } .n { order: 3; }"
+            "@supports (order: 1) { .m { order: 2; } } .n { order: 3; }"
             " @import url(x.css); .o { order: 4; }")
         names = [r.selector.name for r in rules]
         self.assertEqual(names, ["n", "o"])

@@ -3,14 +3,12 @@
 
 pragma Ada_2022;
 
-with Ada.Characters.Handling;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Directories;
 with Ada.Streams.Stream_IO;
 with Ada.Strings;
 with Ada.Strings.Hash;
 with Interfaces;
-with Ada.Strings.Fixed;
 with Adi.Clock;
 with Adi.CSS_Styles.Rule_Pools;        use Adi.CSS_Styles.Rule_Pools;
 with Adi.Layout_Util;       use Adi.Layout_Util;
@@ -328,14 +326,5 @@ package body Adi.Widget.Html_View.Sheets is
       Self.Doc.Root_Font_Size := Root_Font_Size (Self);
       Reset_Custom_Sets (Self);
    end Load_Sheets;
-
-   function Sized_Query (Media : String) return Boolean is
-      L : constant String := Ada.Characters.Handling.To_Lower (Media);
-   begin
-      return Ada.Strings.Fixed.Index (L, "width") > 0
-        or else Ada.Strings.Fixed.Index (L, "height") > 0
-        or else Ada.Strings.Fixed.Index (L, "aspect") > 0
-        or else Ada.Strings.Fixed.Index (L, "orientation") > 0;
-   end Sized_Query;
 
 end Adi.Widget.Html_View.Sheets;

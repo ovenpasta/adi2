@@ -16,7 +16,10 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
+with Adi.Core; use type Adi.Core.Pixel_Type;
+with Adi.CSS_Media;
 with Adi.CSS_Styles; use Adi.CSS_Styles;
+with Adi.Layout_Util;
 with Adi.Log;
 with Adi.Style_Merge;
 with Adi.Widget; use Adi.Widget;
@@ -134,6 +137,24 @@ package body Adi.CSS_Source is
        Has_Font_Size => M.Has_Root_Font_Size,
        Font_Size     => M.Root_Font_Size));
 
+   --  Size, in physical pixels, as a page's: its pixels are dp. One not
+   --  known yet is Adi.Widget.Html_View's.
+   function Viewport_Of (Size : Adi.Core.Size_2D) return Adi.CSS_Media.Viewport is
+      Scale : constant Float := Float
+        (Adi.Layout_Util.Get_Active_DIP_Scale * Adi.Layout_Util.Get_Active_UI_Scale);
+   begin
+      if Size.Width <= 0.0 or else Size.Height <= 0.0 then
+         return (Width => 1024.0, Height => 768.0, Ratio => Scale);
+      end if;
+      return (Width  => Float (Size.Width) / Scale,
+              Height => Float (Size.Height) / Scale,
+              Ratio  => Scale);
+   end Viewport_Of;
+
+   function Active_Viewport return Adi.CSS_Media.Viewport is
+     (Viewport_Of ((Width  => Adi.Layout_Util.Get_Active_Viewport_Width,
+                    Height => Adi.Layout_Util.Get_Active_Viewport_Height)));
+
    type Style_Source_Impl is new Source_Impl_Base with record
       Mode             : Source_Mode := Dynamic_Mode;
       Auto_Reload      : Boolean := True;
@@ -178,6 +199,15 @@ package body Adi.CSS_Source is
       Combined_Memo    : Part_Style_Maps.Map;
 
       Attached_Window  : Adi.Window.Window_Handle := Adi.Window.Null_Window_Handle;
+
+      --  The viewport @media is asked about, the queries of Dynamic_Text,
+      --  and what the static entries' queries and those answer for it.
+      View             : Adi.CSS_Media.Viewport := Active_Viewport;
+      Queries          : Adi.CSS_Media.Query_List;
+      Static_Answers   : Unbounded_String;
+      Dynamic_Answers  : Unbounded_String;
+      Applied_Answers  : Unbounded_String;
+      Minimum_Lifted   : Boolean := False;
    end record;
 
    type Style_Source_Impl_Ptr is access all Style_Source_Impl;
@@ -272,6 +302,12 @@ package body Adi.CSS_Source is
      return Part_Style_Array
    is (Adi.Style_Merge.Merge (Base, Override));
 
+   --  Whether E's media query, if any, holds.
+   function Holds (Impl : Style_Source_Impl_Ptr;
+                   E    : Static_Style_Entry) return Boolean is
+     (E.Media = Null_Unbounded_String
+      or else Adi.CSS_Media.Matches (To_String (E.Media), Impl.View));
+
    --  Fold one entry onto whatever the index holds for its name. Entries
    --  naming the same selector merge in registration order, which is the
    --  order the vector holds them in.
@@ -282,6 +318,14 @@ package body Adi.CSS_Source is
       Key : constant String := To_String (E.Name);
       C   : constant Cursor := Impl.Static_Index (E.Kind).Find (Key);
    begin
+      if E.Media /= Null_Unbounded_String then
+         Append (Impl.Static_Answers, (if Holds (Impl, E) then '1' else '0'));
+      end if;
+
+      if not Holds (Impl, E) then
+         return;
+      end if;
+
       if Has_Element (C) then
          Impl.Static_Index (E.Kind).Replace_Element
            (C, Merge_Part_Styles (Element (C), E.Styles));
@@ -296,6 +340,7 @@ package body Adi.CSS_Source is
       for K in Adi.CSS_Parser.Selector_Kind loop
          Impl.Static_Index (K).Clear;
       end loop;
+      Impl.Static_Answers := Null_Unbounded_String;
 
       for I in 1 .. Natural (Impl.Static_Styles.Length) loop
          Index_Static_Entry (Impl, Impl.Static_Styles (I));
@@ -643,6 +688,28 @@ package body Adi.CSS_Source is
       end;
    end Restyle;
 
+   function Active_Answers (Source : Style_Source) return Unbounded_String is
+     (if Impl_Of (Source).Mode = Static_Mode
+      then Impl_Of (Source).Static_Answers
+      else Impl_Of (Source).Dynamic_Answers);
+
+   --  A size query of the sheet in force frees the attached window of its
+   --  layout minimum (Attach_Window).
+   procedure Lift_Minimum (Source : Style_Source) is
+      Impl : constant Style_Source_Impl_Ptr := Impl_Of (Source);
+   begin
+      if not Impl.Minimum_Lifted
+        and then Impl.Attached_Window /= Adi.Window.Null_Window_Handle
+        and then (if Impl.Mode = Static_Mode
+                  then (for some E of Impl.Static_Styles =>
+                          Adi.CSS_Media.Sized_Query (To_String (E.Media)))
+                  else Adi.CSS_Media.Sized (Impl.Queries))
+      then
+         Impl.Minimum_Lifted := True;
+         Adi.Window.Set_Enforce_Layout_Min_Size (Impl.Attached_Window, False);
+      end if;
+   end Lift_Minimum;
+
    --  What the bound widgets were last styled from. Static mode reads
    --  the registered entries and the metadata; dynamic mode reads the
    --  sheet, and the text it was built from stands for it.
@@ -654,7 +721,8 @@ package body Adi.CSS_Source is
         and then Impl_Of (Source).Applied_Root = Impl_Of (Source).Static_Root
         and then Impl_Of (Source).Applied_Statics = Impl_Of (Source).Static_Styles
         and then Impl_Of (Source).Applied_Text = Impl_Of (Source).Dynamic_Text
-        and then Impl_Of (Source).Applied_Loaded = Impl_Of (Source).Dynamic_Loaded;
+        and then Impl_Of (Source).Applied_Loaded = Impl_Of (Source).Dynamic_Loaded
+        and then Impl_Of (Source).Applied_Answers = Active_Answers (Source);
    end Same_As_Applied;
 
    procedure Note_Applied (Source : in out Style_Source) is
@@ -665,6 +733,7 @@ package body Adi.CSS_Source is
       Impl_Of (Source).Applied_Statics  := Impl_Of (Source).Static_Styles;
       Impl_Of (Source).Applied_Text     := Impl_Of (Source).Dynamic_Text;
       Impl_Of (Source).Applied_Loaded   := Impl_Of (Source).Dynamic_Loaded;
+      Impl_Of (Source).Applied_Answers  := Active_Answers (Source);
    end Note_Applied;
 
    procedure Reapply_Bindings (Source : in out Style_Source);
@@ -681,6 +750,7 @@ package body Adi.CSS_Source is
       then
          return;
       end if;
+      Lift_Minimum (Source);
       Reapply_Bindings (Source);
       Note_Applied (Source);
    end Reapply_If_Changed;
@@ -824,7 +894,10 @@ package body Adi.CSS_Source is
       begin
          Dynamic_Parses := Dynamic_Parses + 1;
          Adi.CSS_Parser.Load_String
-           (Impl_Of (Source).Sheet, To_String (Text), Load_OK);
+           (Impl_Of (Source).Sheet,
+            Adi.CSS_Media.Apply_To_Widgets
+              (To_String (Text), Impl_Of (Source).View),
+            Load_OK);
          --  Dynamic_Mode answers out of the sheet, so a load drops what
          --  the memo folded out of the last one.
          Invalidate_Combined (Impl_Of (Source));
@@ -838,6 +911,9 @@ package body Adi.CSS_Source is
 
       Impl_Of (Source).Entries        := Fresh;
       Impl_Of (Source).Dynamic_Text   := Text;
+      Impl_Of (Source).Queries        := Adi.CSS_Media.Queries (To_String (Text));
+      Impl_Of (Source).Dynamic_Answers := To_Unbounded_String
+        (Adi.CSS_Media.Answers (Impl_Of (Source).Queries, Impl_Of (Source).View));
       Impl_Of (Source).Dynamic_Loaded := True;
       Impl_Of (Source).Last_Error     := Null_Unbounded_String;
       Success := True;
@@ -884,30 +960,36 @@ package body Adi.CSS_Source is
    end Reload_All_Dynamic;
 
    function Class_Entry (Name : String;
-                         Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry is
+                         Styles : Adi.Widget.Part_Style_Array;
+                         Media  : String := "") return Static_Style_Entry is
    begin
       return (
         Kind => Adi.CSS_Parser.Class_Selector,
         Name => To_Unbounded_String (Normalize_Name (Name)),
-        Styles => Styles);
+        Styles => Styles,
+        Media => To_Unbounded_String (Media));
    end Class_Entry;
 
    function Id_Entry (Name : String;
-                      Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry is
+                      Styles : Adi.Widget.Part_Style_Array;
+                      Media  : String := "") return Static_Style_Entry is
    begin
       return (
         Kind => Adi.CSS_Parser.Id_Selector,
         Name => To_Unbounded_String (Normalize_Name (Name)),
-        Styles => Styles);
+        Styles => Styles,
+        Media => To_Unbounded_String (Media));
    end Id_Entry;
 
    function Tag_Entry (Name : String;
-                       Styles : Adi.Widget.Part_Style_Array) return Static_Style_Entry is
+                       Styles : Adi.Widget.Part_Style_Array;
+                       Media  : String := "") return Static_Style_Entry is
    begin
       return (
         Kind => Adi.CSS_Parser.Tag_Selector,
         Name => To_Unbounded_String (Normalize_Name (Name)),
-        Styles => Styles);
+        Styles => Styles,
+        Media => To_Unbounded_String (Media));
    end Tag_Entry;
 
    procedure Set_Static_Entries (Source  : in out Style_Source;
@@ -1481,6 +1563,77 @@ package body Adi.CSS_Source is
          null;
    end Bind_Selector_Set;
 
+   --  Takes the viewport as it is now, and restyles the bound widgets if
+   --  that changes the answer of a query.
+   procedure Refresh_Media (Source : in out Style_Source) is
+      use type Adi.CSS_Media.Viewport;
+      Impl : constant Style_Source_Impl_Ptr := Impl_Of (Source);
+      View : constant Adi.CSS_Media.Viewport :=
+        (if Impl.Attached_Window = Adi.Window.Null_Window_Handle
+         then Active_Viewport
+         else Viewport_Of (Adi.Window.Get_Size (Impl.Attached_Window)));
+      Was  : constant Unbounded_String := Impl.Static_Answers;
+      Now  : Unbounded_String;
+      OK   : Boolean;
+      Changed : Boolean := False;
+   begin
+      if View = Impl.View then
+         return;
+      end if;
+      Impl.View := View;
+
+      Now := To_Unbounded_String (Adi.CSS_Media.Answers (Impl.Queries, View));
+      if Now /= Impl.Dynamic_Answers then
+         Changed := True;
+         Impl.Dynamic_Answers := Now;
+         Dynamic_Parses := Dynamic_Parses + 1;
+         Adi.CSS_Parser.Load_String
+           (Impl.Sheet,
+            Adi.CSS_Media.Apply_To_Widgets (To_String (Impl.Dynamic_Text), View),
+            OK);
+         if not OK then
+            Adi.Log.Error ("CSS @media: " & Adi.CSS_Parser.Get_Last_Error (Impl.Sheet));
+         end if;
+         Invalidate_Combined (Impl);
+      end if;
+
+      if Was /= Null_Unbounded_String then
+         Now := Null_Unbounded_String;
+         for E of Impl.Static_Styles loop
+            if E.Media /= Null_Unbounded_String then
+               Append (Now, (if Holds (Impl, E) then '1' else '0'));
+            end if;
+         end loop;
+         if Now /= Was then
+            Changed := True;
+            Rebuild_Static_Index (Impl);
+            Invalidate_Combined (Impl);
+         end if;
+      end if;
+
+      if Changed then
+         Reapply_If_Changed (Source);
+      end if;
+   end Refresh_Media;
+
+   procedure On_Viewport_Changed (W : Adi.Window.Window_Handle) is
+      procedure Refresh_One (Id  : Source_Stores.Object_Id;
+                             Obj : not null Source_Impl_Access)
+      is
+         Source : Style_Source := (Id => Id);
+      begin
+         if Style_Source_Impl (Obj.all).Attached_Window
+              in W | Adi.Window.Null_Window_Handle
+         then
+            Refresh_Media (Source);
+         end if;
+      end Refresh_One;
+
+      procedure Refresh_All is new Source_Stores.For_Each_Alive (Refresh_One);
+   begin
+      Refresh_All;
+   end On_Viewport_Changed;
+
    procedure Attach_Window
      (Source : in out Style_Source;
       W      : Adi.Window.Window_Handle)
@@ -1489,6 +1642,9 @@ package body Adi.CSS_Source is
    begin
       Ensure_Impl (Source);
       Impl_Of (Source).Attached_Window := W;
+      Impl_Of (Source).Minimum_Lifted := False;
+      Refresh_Media (Source);
+      Lift_Minimum (Source);
       Meta := Active_Metadata (Source);
       if Meta.Has_Root_Font_Size then
          Adi.Window.Set_Root_Font_Size (W, Meta.Root_Font_Size);
@@ -1556,6 +1712,7 @@ package body Adi.CSS_Source is
       for I in 1 .. Natural (Impl_Of (Source).Static_Styles.Length) loop
          if Impl_Of (Source).Static_Styles (I).Kind = Kind
            and then To_String (Impl_Of (Source).Static_Styles (I).Name) = N
+           and then Holds (Impl_Of (Source), Impl_Of (Source).Static_Styles (I))
          then
             Result := Merge_Part_Styles
               (Result, Impl_Of (Source).Static_Styles (I).Styles);
@@ -1595,4 +1752,6 @@ package body Adi.CSS_Source is
 begin
    Adi.Widget.Window_Bridge.Install_Destroy_Notice
      (On_Widget_Destroyed'Access);
+   Adi.Widget.Window_Bridge.Install_Viewport_Notice
+     (On_Viewport_Changed'Access);
 end Adi.CSS_Source;

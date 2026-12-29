@@ -76,6 +76,15 @@ package Adi.CSS_Media is
    --  The literal starting at I of CSS, if any.
    function Literal_At (CSS : String; I : Positive) return Literal;
 
+   --  Whether a media query's answer can change with the viewport's size.
+   function Sized_Query (Query : String) return Boolean;
+
+   --  A widget sheet with its @media blocks resolved for View, those not
+   --  inside another block: the rules of one that holds are taken out of
+   --  it, a :root rule or an at-rule among them dropped and reported.
+   --  The rest is left for Adi.CSS_Parser to read or refuse.
+   function Apply_To_Widgets (CSS : String; View : Viewport) return String;
+
    --  CSS with every @media and @supports block resolved for View: a
    --  block whose condition holds gives up its rules, nested blocks
    --  resolved likewise; one whose does not is dropped. @layer blocks
@@ -97,6 +106,9 @@ package Adi.CSS_Media is
    --  One character per query, '1' where it holds: two viewports that
    --  give the same answers give the same sheet.
    function Answers (Q : Query_List; View : Viewport) return String;
+
+   --  Whether any of Q is a Sized_Query.
+   function Sized (Q : Query_List) return Boolean;
 
 private
 

@@ -578,7 +578,8 @@ than a hundred is dropped.
 > **Label horizontal alignment**: `Adi.Widget.Label` honours `text-align` by shifting the whole text block within its label-part slot, so it only shows where the slot is wider than the text. A label sized by its own padding has no spare room and is unaffected; a label with a declared width has. `start` and `end` follow `direction` (`end` is the right in `ltr`, the left in `rtl`), and `justify` renders as `start`. Wrapped text takes a different route: it has a wrap width, which is a box SDL understands, so the item asks the font cache for a variant carrying that alignment and SDL positions each line within the wrap width. The two paths never overlap — the offset is zero whenever the item wraps.
 
 > **Label vertical alignment**: `Adi.Widget.Label` honours `vertical-align` for positioning text within the assigned label-part slot. When a label sits in a flex-row container that stretches its slot taller than the text — a fixed-height button, say (`height: 36px; padding: 7px 16px; font-size: 13px` leaves the label slot taller than a line of text) — the default `baseline` / `top` keeps text at the top of the slot, `middle` centres it, and `bottom` / `text-bottom` pins it to the bottom. A button label that looks high wants `vertical-align: middle` on its `::label` rule.
-| `text-decoration` | `none`, `underline`, `overline`, `line-through` | `text-decoration: underline;` |
+| `text-decoration`, `text-decoration-line` | `none`, or any of `underline`, `overline` and `line-through` (`blink` is read and draws nothing); in the HTML view the shorthand also takes the three below, in any order | `text-decoration: underline;` |
+| `text-decoration-color`, `text-decoration-style`, `text-decoration-thickness` | a color; `solid`, `double`, `dotted`, `dashed`, `wavy`; `auto`, `from-font` (as `auto`) or a length; the HTML view only | `text-decoration: underline wavy red 2px;` |
 | `line-height` | `normal`, number, length | `line-height: 1.5;` |
 | `white-space` | `normal`, `nowrap`, `pre`, `pre-wrap`, `pre-line` | `white-space: nowrap;` |
 | `text-overflow` | `clip`, `ellipsis` | `text-overflow: ellipsis;` |
@@ -2302,6 +2303,8 @@ differ:
 | `border-collapse`, `border-spacing`, `caption-side` | refused, any value (runtime report, `html-view-only` diagnostic) | a table's cell borders merged, its cells spaced, its caption above or below |
 | `overflow-wrap`, `word-wrap`, `word-break` | refused, any value (runtime report, `html-view-only` diagnostic) | a run too wide for its line cut between letters; of `word-break`, `break-word` alone |
 | `z-index` | refused, any value (runtime report, `html-view-only` diagnostic) | stack level and stacking contexts |
+| `text-decoration-color`, `-style`, `-thickness`, and `text-decoration` naming one | refused (runtime report, `html-view-only` diagnostic) | painted |
+| `text-decoration` | inherits into parts, drawn in the text's color | not inherited: drawn through the box's in-flow text |
 | `transform`, `translate` | refused, any value (runtime report, `html-view-only` diagnostic) | the box moved, the flow left as it was |
 | `box-sizing` | `border-box` taken without a report, `!important` and all, setting nothing: sizes are the border box. `content-box`, `initial`, `unset` and `inherit` refused (runtime report, `html-view-only` diagnostic, both saying so); another value invalid | the content box, initially, or the border box |
 

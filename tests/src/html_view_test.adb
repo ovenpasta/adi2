@@ -9848,13 +9848,92 @@ procedure Html_View_Test is
             It : constant Adi.Widget.Item := Line_Item (W, Positive (Idx));
          begin
             Assert
-              (Ref (It.Computed_Style).Text_Decoration = Adi.CSS_Styles.Decoration_Overline,
+              (Adi.CSS_Styles.Decoration_Of (Ref (It.Computed_Style).Decorations).Line
+                 = Adi.CSS_Styles.Decoration_Overline,
                "overline text decoration is parsed and applied");
          end;
       end if;
 
       New_Line;
    end Test_Overline_Decoration_Style;
+
+   --  The lines the text with Needle is drawn with, from the outermost
+   --  box in: the line, its colour's red, and its thickness in pixels.
+   procedure Test_Decoration_Propagation is
+      W : constant Adi.Widget.Html_View.Html_View_Handle :=
+        Adi.Widget.Html_View.Create_Handle;
+
+      procedure Check (Body_HTML, Want, What : String) is
+         use Adi.CSS_Styles;
+
+         function Lines (Id : Decorations_Id) return String is
+            D : constant Decoration_Value := Decoration_Of (Id);
+         begin
+            return
+              (if Id = No_Decorations then ""
+               else Lines (D.Above)
+                    & (if D.Line = Decoration_None then ""
+                       else " " & (case D.Line is
+                                      when Decoration_Underline    => "under",
+                                      when Decoration_Line_Through => "through",
+                                      when others                  => "other")
+                            & D.Used_Color.R'Image
+                            & (if D.Style = Decoration_Solid then "" else " styled")
+                            & (if D.Thickness.Kind = Thickness_Length
+                               then Integer (D.Thickness.Length.Amount)'Image else "")));
+         end Lines;
+         Idx : Natural;
+      begin
+         Adi.Widget.Html_View.Set_HTML
+           (W,
+            "<style>body{color:rgb(1,0,0)} a{color:rgb(2,0,0);text-decoration:underline}"
+            & " b{color:rgb(3,0,0)}</style>" & Body_HTML);
+         Adi.Widget.Build_Items (+W);
+         Idx := Find_Text_Item_Index (W, "probe");
+         declare
+            Got : constant String :=
+              (if Idx = 0 then "no text"
+               else Lines (Ref (Line_Item (W, Idx).Computed_Style).Decorations));
+         begin
+            Assert (Got = Want, What & ": [" & Got & "], wanted [" & Want & "]");
+            Assert (Idx = 0
+                      or else Ref (Line_Item (W, Idx).Computed_Style).Text_Decoration
+                                = Decoration_None,
+                    What & ", and no line as a widget's");
+         end;
+      end Check;
+   begin
+      Put_Line ("Test: text decorations reach the text in their box");
+      Adi.Widget.Set_Geometry
+        (+W, (X => 0.0, Y => 0.0, Width => 560.0, Height => 220.0));
+      Check ("<a><b>probe</b></a>", " under 2", "the decorating box's colour");
+      Check ("<a><b style='text-decoration:none'>probe</b></a>", " under 2",
+             "none on a descendant takes nothing away");
+      Check ("<a><p>probe</p></a>", " under 2", "a block in it");
+      Check ("<a><b style='text-decoration:line-through dotted rgb(9,0,0) 3px'>probe</b></a>",
+             " under 2 through 9 styled 3", "two boxes' lines");
+      Check ("<a><b style='display:inline-block'>probe</b></a>", "", "an inline-block");
+      Check ("<a><b style='float:left'>probe</b></a>", "", "a float");
+      Check ("<a><b style='position:absolute'>probe</b></a>", "", "an absolute box");
+      Check ("<a style='display:flex'><b style='display:inline-block'>probe</b></a>", " under 2",
+             "a flex item is in flow");
+      Check ("<a style='display:flex'>probe</a>", " under 2", "a flex container's own text");
+      Check ("<a style='display:contents'>probe</a>", "", "an element without a box");
+      Check ("<ol style='text-decoration:underline'><li>x</ol><a>probe</a>", " under 2",
+             "after a list");
+      Check ("<a style='text-decoration-style:wavy'><b style='text-decoration:inherit'>probe</b>"
+             & "</a>",
+             " under 2 styled under 3 styled", "inherit, whose currentcolor is the child's");
+      Check ("<a><b style='text-decoration:underline;text-decoration:unset'>probe</b></a>",
+             " under 2", "unset is initial");
+      Check ("<a style='--d:line-through 2em rgb(7,0,0);font-size:10px;text-decoration:var(--d)'>"
+             & "probe</a>", " through 7 20", "var(), and em of the box");
+      Check ("<a style='text-decoration:underline rgb(8,0,0);text-decoration:underline'>probe</a>",
+             " under 2", "the shorthand resets what it omits");
+      Check ("<ol style='text-decoration:underline;list-style-type:""probe""'><li>x</ol>", "",
+             "a marker beside its item");
+      New_Line;
+   end Test_Decoration_Propagation;
 
    procedure Test_Content_Scale is
       W : constant Adi.Widget.Html_View.Html_View_Handle :=
@@ -13114,6 +13193,7 @@ begin
    Test_List_Style_Shorthand_And_Image_Callback;
    Test_Unclosed_Li_Items;
    Test_Overline_Decoration_Style;
+   Test_Decoration_Propagation;
    Test_Content_Scale;
    Test_VW_VH_Context;
    Test_HTML_Folder_Stress;

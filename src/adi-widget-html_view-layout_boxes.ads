@@ -51,6 +51,17 @@ private package Adi.Widget.Html_View.Layout_Boxes is
       Result       : in out Resolved_Style;
       Parent_Style : Resolved_Style);
 
+   --  Style's text-decoration as its text is drawn with, Decorations:
+   --  its own, with the values it inherits from Parent_Style, then those
+   --  that reach it through Parent_Style, but none into an atomic inline,
+   --  a float or an out-of-flow box, nor its own where display: contents
+   --  leaves it no box (CSS Text Decoration 3, 2). Style's
+   --  font size is settled: Cascade_Font_Size ends with this.
+   procedure Carry_Decorations
+     (C            : Layout_Context;
+      Style        : in out Resolved_Style;
+      Parent_Style : Resolved_Style);
+
    function Local_Length_To_Px
      (C              : Layout_Context;
       L              : Length_Value;

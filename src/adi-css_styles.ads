@@ -696,13 +696,42 @@ function Computed_Weight
 type Font_Style_Value is (Style_Normal, Style_Italic, Style_Oblique);
 Default_Font_Style : constant Font_Style_Value := Style_Normal;
 
+--  text-decoration-line. The literals before the last are in the order of
+--  the sets they name, underline 1, overline 2, line-through 4.
+--  Inherit_Decoration is `inherit`, which a document resolves against the
+--  element's parent.
 type Text_Decoration_Value is (
    Decoration_None,
    Decoration_Underline,
    Decoration_Overline,
-   Decoration_Line_Through
+   Decoration_Underline_Overline,
+   Decoration_Line_Through,
+   Decoration_Underline_Line_Through,
+   Decoration_Overline_Line_Through,
+   Decoration_All_Lines,
+   Inherit_Decoration
 );
 Default_Text_Decoration : constant Text_Decoration_Value := Decoration_None;
+
+subtype Decoration_Line is Text_Decoration_Value
+  with Static_Predicate =>
+    Decoration_Line in Decoration_Underline | Decoration_Overline | Decoration_Line_Through;
+
+function Draws (V : Text_Decoration_Value; Line : Decoration_Line) return Boolean is
+  (Text_Decoration_Value'Pos (V) / Text_Decoration_Value'Pos (Line) mod 2 = 1);
+
+--  text-decoration-style, and -thickness, whose from-font reads as auto.
+type Text_Decoration_Style_Value is
+  (Decoration_Solid, Decoration_Double, Decoration_Dotted, Decoration_Dashed,
+   Decoration_Wavy, Inherit_Decoration_Style);
+
+type Decoration_Thickness_Kind is (Thickness_Auto, Thickness_Inherit, Thickness_Length);
+type Decoration_Thickness_Value (Kind : Decoration_Thickness_Kind := Thickness_Auto) is record
+   case Kind is
+      when Thickness_Auto | Thickness_Inherit => null;
+      when Thickness_Length => Length : Length_Value := Zero_Length;
+   end case;
+end record;
 
 type List_Style_Type_Kind is (
    List_Style_None,
@@ -2161,7 +2190,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
 
    --  Properties an element of a document (Adi.Widget.Html_View) takes
    --  from its parent where no rule names them: Inheritable_Properties
-   --  but two, which parser_slots_test holds it to.
+   --  but three, which parser_slots_test holds it to.
+   --    text-decoration: CSS does not inherit it; a box's lines reach the
+   --      text in it (Decorations).
    --    text-overflow: CSS does not inherit it (CSS Overflow 4); a
    --      widget's sub-parts take their main part's all the same.
    --    cursor: a document's elements carry none; the view shows the
@@ -2173,7 +2204,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Document_Inherited_Properties : constant CSS_Property_Set :=
      [Prop_Color           | Prop_Font_Family    | Prop_Font_Size       |
       Prop_Font_Weight     | Prop_Font_Style     | Prop_Text_Align      |
-      Prop_Vertical_Align  | Prop_Text_Decoration |
+      Prop_Vertical_Align  |
       Prop_Text_Wrap_Mode  | Prop_Overflow_Wrap  | Prop_Line_Height    |
       Prop_White_Space     | Prop_Visibility      |
       Prop_List_Style_Type | Prop_List_Style_Image |
@@ -2212,6 +2243,28 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  spelling of clearing a property, which a setter cannot say by
    --  existing.
    No_Value_Ref : constant Value_Ref;
+
+   --  A Decoration_Value as a handle into its store.
+   type Decorations_Id is new Natural;
+   No_Decorations : constant Decorations_Id := 0;
+
+   --  The text decoration one box of a document sets, and through Above
+   --  those of the boxes around it that reach its text (CSS Text
+   --  Decoration 3, 2). Used_Color and Font_Size, of that box, are set as
+   --  the document is laid out, where Thickness comes to pixels.
+   type Decoration_Value is record
+      Line       : Text_Decoration_Value := Default_Text_Decoration;
+      Style      : Text_Decoration_Style_Value := Decoration_Solid;
+      Color      : Color_Value := C (Current_Color);
+      Thickness  : Decoration_Thickness_Value;
+      Used_Color : Color_Value := C (Black);
+      Font_Size  : Length_Value := Zero_Length;
+      Above      : Decorations_Id := No_Decorations;
+   end record;
+
+   function Intern (V : Decoration_Value) return Decorations_Id;
+   --  No_Decorations reads as no decoration.
+   function Decoration_Of (Id : Decorations_Id) return Decoration_Value;
 
    function Intern (V : Color_Value)         return Value_Ref;
    function Intern (V : Length_Value)        return Value_Ref;
@@ -2266,6 +2319,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    function Intern (V : Font_Style_Value)          return Value_Ref;
    function Intern (V : Vertical_Align_Value)      return Value_Ref;
    function Intern (V : Text_Decoration_Value)     return Value_Ref;
+   function Intern (V : Text_Decoration_Style_Value) return Value_Ref;
+   function Intern (V : Decoration_Thickness_Value) return Value_Ref;
    function Intern (V : List_Style_Position_Value) return Value_Ref;
    function Intern (V : White_Space_Value)         return Value_Ref;
    function Intern (V : Direction_Value)           return Value_Ref;
@@ -2424,7 +2479,9 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  placement longhand the position of its Grid_Line_Edge literal in
    --  grid-area,
    --  background-position, -size and -repeat those after the first of
-   --  background-image's, and `translate` the one after `transform`.
+   --  background-image's, `translate` the one after `transform`, and
+   --  text-decoration-color, -style and -thickness those after the first
+   --  of text-decoration's.
    type Slot_Part is range 0 .. 3;
 
    First_Part      : constant Slot_Part := 0;
@@ -2432,6 +2489,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    Gap_Column_Part : constant Slot_Part := 1;
    Tracks_Part     : constant Slot_Part := 1;
    Translate_Part  : constant Slot_Part := 1;
+   --  text-decoration's longhands after text-decoration-line.
+   Decoration_Color_Part     : constant Slot_Part := 1;
+   Decoration_Style_Part     : constant Slot_Part := 2;
+   Decoration_Thickness_Part : constant Slot_Part := 3;
 
    function Line_Part (E : Grid_Line_Edge) return Slot_Part is
      (Slot_Part (Grid_Line_Edge'Pos (E)));
@@ -2497,7 +2558,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
          List_Style_Type_Store, List_Style_Image_Store, Content_Store,
          Mask_Size_Store, Order_Store, Z_Index_Store, Margin_Store,
          Grid_Track_Store, Grid_Line_Store, Grid_Line_Set_Store,
-         Background_Layer_Store, Paint_Store);
+         Background_Layer_Store, Decoration_Store, Paint_Store);
 
       --  Entries the store holds, and the storage elements they occupy.
       function Entries (Store : Value_Store_Name) return Natural;
@@ -2538,12 +2599,13 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  A property whose values cascade one at a time -- a border or
    --  padding edge, a border-radius corner, a gap axis, the track
    --  lists travelling with grid-template-columns and -rows, a placement longhand of grid-area, the position, size and
-   --  repeat of background-image, transform beside translate -- carries a slot per
+   --  repeat of background-image, transform beside translate, the
+   --  longhands of text-decoration -- carries a slot per
    --  value, so border-top-width from one rule and border-left-width
    --  from another both stand. Every other property carries one, and
    --  the shorthand `overflow` carries none: it is stored as its two
    --  axes. So a rule set naming the whole vocabulary at once is
-   --  eighty-six single slots and forty group slots, and
+   --  eighty-five single slots and forty-four group slots, and
    --  nothing composes past that -- merging and inheriting each answer
    --  with the union of two such lists.
    --
@@ -2551,7 +2613,7 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
    --  is style_property_table_test, which measures it through Slots_Of
    --  on a rule set naming every property. A part added without raising
    --  this fails there rather than indexing past the list.
-   Max_Rule_Slots : constant := 126;
+   Max_Rule_Slots : constant := 129;
 
    function Slots_Of (S : Style_Rules)  return Rule_Slots;
    function Slots_Of (H : Rules_Handle) return Rule_Slots;
@@ -2696,8 +2758,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       Border_Style     : Border_Style_Value := Default_Border_Style;
 
       -- Outline
-      Outline_Width    : Length_Value := Default_Outline_Width;
-      Outline_Color    : Color_Value := Default_Outline_Color;
+      --  This and Current_Colored, in what would be alignment padding
+      --  before the next field.
       Outline_Style    : Outline_Style_Kind := Default_Outline_Style;
 
       --  The fields Use_Current_Color took from currentcolor. It answers
@@ -2705,6 +2767,8 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  color, since: whoever does clears the entry.
       Current_Colored  : Current_Color_Fields := No_Current_Color_Fields;
 
+      Outline_Width    : Length_Value := Default_Outline_Width;
+      Outline_Color    : Color_Value := Default_Outline_Color;
       Outline_Offset   : Length_Value := Default_Outline_Offset;
 
       -- Spacing
@@ -2764,6 +2828,10 @@ Default_Line_Height : constant Line_Height_Value := Normal_Line_Height;
       --  Background_Image's position, size and repeat; here, in what
       --  would be alignment padding before the next field.
       Background_Geometry : Background_Geometry_Id := No_Background_Geometry;
+      --  Of a document's element, its text-decoration and those around
+      --  it, which its text is drawn with in place of Text_Decoration,
+      --  the element's own line.
+      Decorations      : Decorations_Id := No_Decorations;
       Mask_Image       : Background_Image_Value := Default_Background_Image;
       Mask_Size        : Mask_Size_Value := Default_Mask_Size;
       Mask_Position    : Object_Position_Value := Default_Mask_Position;

@@ -113,7 +113,66 @@ package body Adi.Widget.Html_View.Layout_Boxes is
                                 (Adi.CSS_Calc.Evaluate (Result.Line_Height.Height, Part'Access))));
          end;
       end if;
+      Carry_Decorations (C, Result, Parent_Style);
    end Cascade_Font_Size;
+
+   procedure Carry_Decorations
+     (C            : Layout_Context;
+      Style        : in out Resolved_Style;
+      Parent_Style : Resolved_Style)
+   is
+      --  A flex or grid item is blockified and does not float.
+      In_Flow : constant Boolean :=
+        Style.Position not in Absolute | Fixed
+        and then (Parent_Style.Display in Flex | Inline_Flex | Grid | Inline_Grid
+                  or else (Style.Float_Mode = Float_None and then not Is_Atomic_Display (Style)));
+      Around : Decorations_Id := Parent_Style.Decorations;
+      Theirs : Decoration_Value := Decoration_Of (Around);
+      Own    : Decoration_Value := Decoration_Of (Style.Decorations);
+   begin
+      --  The parent's own is first where it has one, kept for its values
+      --  alone where it has no line.
+      if Theirs.Line /= Parent_Style.Text_Decoration then
+         Theirs := (others => <>);
+      elsif Theirs.Line = Decoration_None then
+         Around := Theirs.Above;
+      end if;
+
+      if Style.Text_Decoration = Inherit_Decoration then
+         Style.Text_Decoration := Parent_Style.Text_Decoration;
+      end if;
+      Own.Line := Style.Text_Decoration;
+      if Own.Style = Inherit_Decoration_Style then
+         Own.Style := Theirs.Style;
+      end if;
+      if Own.Color = CSS_Styles.C (Inherit) then
+         Own.Color := Theirs.Color;
+      end if;
+      if Own.Thickness.Kind = Thickness_Inherit then
+         Own.Thickness := Theirs.Thickness;
+      end if;
+
+      if not In_Flow then
+         Around := No_Decorations;
+      end if;
+      if Own = (others => <>) or else Style.Display = Display_Contents then
+         Style.Decorations := Around;
+         return;
+      end if;
+      declare
+         Font : constant Pixel_Type := Local_Font_Size_Px (C, Style);
+      begin
+         if Own.Thickness.Kind = Thickness_Length then
+            Own.Thickness.Length :=
+              Pix (Float (Local_Length_To_Px
+                            (C, Own.Thickness.Length, Container_Size => Font, Font_Size => Font)));
+         end if;
+         Own.Used_Color := Used_Color (Own.Color, Used_Current_Color (Style));
+         Own.Font_Size := Pix (Float (Font));
+         Own.Above := Around;
+         Style.Decorations := Intern (Own);
+      end;
+   end Carry_Decorations;
 
    function Local_Length_To_Px
      (C              : Layout_Context;

@@ -2076,6 +2076,11 @@ package body Adi.Widget.Html_View.Lines is
             It.Text_Offset_X := (if Level >= 0 then 0.0 else Lead_Offset (C, Piece, Style));
             It.Has_Style_Override := True;
             Render_Style.Font_Size := Pixels_As_Length (Local_Font_Size_Px (C, Style));
+            --  A marker beside its item is out of its flow.
+            if Placing_Marker then
+               Render_Style.Decorations := No_Decorations;
+            end if;
+            Render_Style.Text_Decoration := Decoration_None;
             if Level >= 0 and then Shape then
                It.Shaping := Piece_Shaping (Level);
             end if;
@@ -3582,7 +3587,7 @@ package body Adi.Widget.Html_View.Lines is
          and then Its.Font_Family = Style.Font_Family
          and then Its.Font_Weight = Style.Font_Weight
          and then Its.Font_Style = Style.Font_Style
-         and then Its.Text_Decoration = Style.Text_Decoration);
+         and then Its.Decorations = Style.Decorations);
    begin
       while Start <= Text'Last loop
          if Is_Whitespace (Text (Start)) then

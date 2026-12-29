@@ -1234,6 +1234,7 @@ package body Adi.CSS_Styles is
          -- Visual
          Opacity          => Opt_Opacity.Resolve (S.Opacity),
          Translation      => No_Value_Ref,
+         Decorations      => No_Decorations,
          Overflow_Wrap    => Default_Overflow_Wrap,
          Cursor           => Opt_Cursor.Resolve (S.Cursor),
          Box_Shadow       => Opt_Box_Shadow.Resolve (S.Box_Shadow),
@@ -1348,6 +1349,7 @@ package body Adi.CSS_Styles is
             Target.Vertical_Align := Source.Vertical_Align;
          when Prop_Text_Decoration =>
             Target.Text_Decoration := Source.Text_Decoration;
+            Target.Decorations := Source.Decorations;
          when Prop_List_Style_Type =>
             Target.List_Style_Type := Source.List_Style_Type;
          when Prop_List_Style_Image =>
@@ -1480,7 +1482,7 @@ package body Adi.CSS_Styles is
          when Prop_Vertical_Align =>
             return L.Vertical_Align /= R.Vertical_Align;
          when Prop_Text_Decoration =>
-            return L.Text_Decoration /= R.Text_Decoration;
+            return L.Text_Decoration /= R.Text_Decoration or else L.Decorations /= R.Decorations;
          when Prop_List_Style_Type =>
             return L.List_Style_Type /= R.List_Style_Type;
          when Prop_List_Style_Image =>
@@ -2226,6 +2228,21 @@ package body Adi.CSS_Styles is
      (Background_Layer_Store, Background_Entry, Background_Digest,
       (Is_Geometry => False, Layer => (others => <>)), Background_Vectors);
 
+   function Decoration_Digest (H : Value_Hash.Digest; V : Decoration_Value)
+     return Value_Hash.Digest is
+     (Mix (Add (Add (Mix (Mix (Add (Add (H, V.Color), V.Used_Color),
+                              Text_Decoration_Value'Pos (V.Line)),
+                         Text_Decoration_Style_Value'Pos (V.Style)),
+                    (if V.Thickness.Kind = Thickness_Length then V.Thickness.Length
+                     else Zero_Length)),
+               V.Font_Size),
+           Value_Hash.Digest (Natural (V.Above) mod 2 ** 24)));
+
+   package Decoration_Vectors is new Ada.Containers.Vectors
+     (Positive, Decoration_Value);
+   package Decoration_Values is new Value_Store
+     (Decoration_Store, Decoration_Value, Decoration_Digest, (others => <>), Decoration_Vectors);
+
    --  A Paint_Id is the store index less one, so the four constants
    --  name the four entries interned first, below.
    package Paint_Vectors is new Ada.Containers.Vectors
@@ -2304,6 +2321,7 @@ package body Adi.CSS_Styles is
       Grid_Lines      : aliased Grid_Line_Values.Store;
       Line_Sets       : aliased Line_Set_Values.Store;
       Backgrounds     : aliased Background_Values.Store;
+      Decorations     : aliased Decoration_Values.Store;
       Paints          : aliased Paint_Values.Store;
       Texts           : Text_Store;
       Gradients       : Gradient_Store;
@@ -2447,6 +2465,12 @@ package body Adi.CSS_Styles is
      (Arenas.Arena_Of_Id (Natural (V.Text)));
    function Home (V : Mask_Size_Value) return Value_Arena is
      (Either (Home (V.Width), Home (V.Height)));
+   function Home (R : Value_Ref) return Value_Arena is
+     (if Is_Stored (R) then Ref_Arena (R) else Global_Values);
+   function Home (V : Decoration_Value) return Value_Arena is
+     (Either (Arenas.Arena_Of_Id (Natural (V.Above)),
+              (if V.Thickness.Kind = Thickness_Length then Home (V.Thickness.Length)
+               else Global_Values)));
    function Home (V : Background_Geometry) return Value_Arena is
      (Either (Arenas.Arena_Of_Id (Natural (V (Layer_Position))),
               Either (Arenas.Arena_Of_Id (Natural (V (Layer_Size))),
@@ -2538,7 +2562,8 @@ package body Adi.CSS_Styles is
       Take (Home (S.Mask_Image));
       Take (Home (S.Mask_Size));
       Take (Home (S.Mask_Position));
-      Take (if Is_Stored (S.Translation) then Ref_Arena (S.Translation) else Global_Values);
+      Take (Home (S.Translation));
+      Take (Id (Natural (S.Decorations)));
       Take (Home (S.Box_Shadow));
       Take (Home (S.Object_Position));
       Take (Home (S.Gap));
@@ -2685,6 +2710,8 @@ package body Adi.CSS_Styles is
      return not null access Line_Set_Values.Store is (S.Line_Sets'Access);
    function Backgrounds_In (S : not null Store_Set_Access)
      return not null access Background_Values.Store is (S.Backgrounds'Access);
+   function Decorations_In (S : not null Store_Set_Access)
+     return not null access Decoration_Values.Store is (S.Decorations'Access);
    function Paints_In (S : not null Store_Set_Access)
      return not null access Paint_Values.Store is (S.Paints'Access);
 
@@ -2760,6 +2787,7 @@ package body Adi.CSS_Styles is
    function Store_Z_Index is new Store_In (Z_Index_Values, Z_Indexes_In);
    function Store_Margin is new Store_In (Margin_Values, Margins_In);
    function Store_Tracks is new Store_In (Track_Values, Tracks_In);
+   function Store_Decoration is new Store_In (Decoration_Values, Decorations_In);
 
    --  The readers of a stored reference.
    function Ref_Color is new Read_Ref (Color_Values, Colors_In);
@@ -2794,6 +2822,7 @@ package body Adi.CSS_Styles is
    function Read_Line_Set is new Read_Id (Line_Set_Values, Line_Sets_In);
    function Read_Background is new Read_Id (Background_Values, Backgrounds_In);
    function Read_Paint is new Read_Id (Paint_Values, Paints_In);
+   function Read_Decoration is new Read_Id (Decoration_Values, Decorations_In);
 
    function Local_Grid_Line is new Intern_Local (Grid_Line_Values, Grid_Lines_In);
    function Local_Line_Set is new Intern_Local (Line_Set_Values, Line_Sets_In);
@@ -3339,6 +3368,7 @@ package body Adi.CSS_Styles is
          when Grid_Line_Store        => Grid_Line_Values.Shape (Set.Grid_Lines),
          when Grid_Line_Set_Store    => Line_Set_Values.Shape (Set.Line_Sets),
          when Background_Layer_Store => Background_Values.Shape (Set.Backgrounds),
+         when Decoration_Store       => Decoration_Values.Shape (Set.Decorations),
          when Paint_Store            => Paint_Values.Shape (Set.Paints));
 
    function Store_Entries (Store : Stats.Value_Store_Name) return Natural is
@@ -3703,6 +3733,29 @@ package body Adi.CSS_Styles is
      (Immediate (Text_Decoration_Value'Pos (V)));
    function Text_Decoration_Of (R : Value_Ref) return Text_Decoration_Value is
      (Text_Decoration_Value'Val (Payload (R)));
+
+   function Intern (V : Text_Decoration_Style_Value) return Value_Ref is
+     (Immediate (Text_Decoration_Style_Value'Pos (V)));
+   function Text_Decoration_Style_Of (R : Value_Ref) return Text_Decoration_Style_Value is
+     (Text_Decoration_Style_Value'Val (Payload (R)));
+
+   --  A length is its own reference, a keyword past the last unit's.
+   Thickness_Keywords : constant := (CSS_Unit'Pos (CSS_Unit'Last) + 1) * Length_Unit_Unit;
+
+   function Intern (V : Decoration_Thickness_Value) return Value_Ref is
+     (if V.Kind = Thickness_Length then Intern (V.Length)
+      else Immediate (Thickness_Keywords + Decoration_Thickness_Kind'Pos (V.Kind)));
+   function Decoration_Thickness_Of (R : Value_Ref) return Decoration_Thickness_Value is
+     (if Is_Stored (R) or else Payload (R) < Thickness_Keywords
+      then (Thickness_Length, Length_Of (R))
+      elsif Payload (R) = Thickness_Keywords + Decoration_Thickness_Kind'Pos (Thickness_Inherit)
+      then (Kind => Thickness_Inherit)
+      else (Kind => Thickness_Auto));
+
+   function Intern (V : Decoration_Value) return Decorations_Id is
+     (Decorations_Id (Payload (Store_Decoration (V, Scope_Values))));
+   function Decoration_Of (Id : Decorations_Id) return Decoration_Value is
+     (if Id = No_Decorations then (others => <>) else Read_Decoration (Natural (Id)));
 
    function Intern (V : List_Style_Position_Value) return Value_Ref is
      (Immediate (List_Style_Position_Value'Pos (V)));
@@ -5242,6 +5295,11 @@ package body Adi.CSS_Styles is
    function Is_Geometry (E : Prop_Slot) return Boolean is
      (E.Prop = Prop_Background_Image and then E.Part /= First_Part);
 
+   --  E a slot of text-decoration-color, -style or -thickness, on the
+   --  same terms.
+   function Is_Decoration_Paint (E : Prop_Slot) return Boolean is
+     (E.Prop = Prop_Text_Decoration and then E.Part /= First_Part);
+
    procedure Take_Geometry (G : in out Background_Geometry; E : Prop_Slot)
      with Pre => Is_Geometry (E)
    is
@@ -5269,7 +5327,9 @@ package body Adi.CSS_Styles is
                      when Set_Value   => (Line_Named, Grid_Line_Of (E.Val)),
                      when Clear_Value => (State => Line_Cleared, others => <>));
                Named := True;
-            elsif not Is_Geometry (E) and then Composable_Properties (E.Prop) then
+            elsif not Is_Geometry (E) and then not Is_Decoration_Paint (E)
+              and then Composable_Properties (E.Prop)
+            then
                case E.Op is
                   when Set_Value   => Apply_Property (S, E.Prop, E.Part, E.Val);
                   when Clear_Value => Clear_Property (S, E.Prop, E.Part);
@@ -5313,7 +5373,6 @@ package body Adi.CSS_Styles is
          when Prop_Font_Style       => R.Font_Style := Font_Style_Of (V);
          when Prop_Text_Align       => R.Text_Align := Text_Align_Of (V);
          when Prop_Vertical_Align   => R.Vertical_Align := Vertical_Align_Of (V);
-         when Prop_Text_Decoration  => R.Text_Decoration := Text_Decoration_Of (V);
          when Prop_List_Style_Type  => R.List_Style_Type := List_Style_Type_Of (V);
          when Prop_List_Style_Image => R.List_Style_Image := List_Style_Image_Of (V);
          when Prop_List_Style_Position =>
@@ -5383,7 +5442,7 @@ package body Adi.CSS_Styles is
             | Prop_Border_Style | Prop_Outline_Width | Prop_Padding | Prop_Margin
             | Prop_Overflow | Prop_Overflow_X | Prop_Overflow_Y | Prop_Gap
             | Prop_Grid_Columns | Prop_Grid_Rows | Prop_Grid_Area
-            | Prop_Background_Image | Prop_Transform =>
+            | Prop_Background_Image | Prop_Transform | Prop_Text_Decoration =>
             null;
       end case;
    end Resolve_Slot;
@@ -5431,6 +5490,7 @@ package body Adi.CSS_Styles is
       Lines       : Grid_Line_Set := Unnamed_Lines;
       Geometry    : Background_Geometry := [others => No_Background_Layers];
       Moves       : Translations := [others => No_Value_Ref];
+      Decoration  : Decoration_Value;
       Outline_W   : Length_Value := Opt_Outline_Width.Get_Default;
       Over_X      : Overflow_Value := Opt_Overflow.Get_Default;
       Over_Y      : Overflow_Value := Opt_Overflow.Get_Default;
@@ -5500,6 +5560,19 @@ package body Adi.CSS_Styles is
                   end if;
                when Prop_Transform =>
                   Moves (E.Part) := V;
+               when Prop_Text_Decoration =>
+                  if Set then
+                     case E.Part is
+                        when First_Part =>
+                           R.Text_Decoration := Text_Decoration_Of (V);
+                        when Decoration_Color_Part =>
+                           Decoration.Color := Color_Of (V);
+                        when Decoration_Style_Part =>
+                           Decoration.Style := Text_Decoration_Style_Of (V);
+                        when Decoration_Thickness_Part =>
+                           Decoration.Thickness := Decoration_Thickness_Of (V);
+                     end case;
+                  end if;
                when Prop_Grid_Columns =>
                   if Set then
                      if E.Part = Tracks_Part then
@@ -5563,6 +5636,9 @@ package body Adi.CSS_Styles is
       R.Background_Geometry := Geometry_Id (Geometry);
       if Moves /= [Moves'Range => No_Value_Ref] then
          R.Translation := Both (Moves);
+      end if;
+      if Decoration /= (others => <>) then
+         R.Decorations := Decorations_Id (Payload (Store_Decoration (Decoration, Into)));
       end if;
       R.Outline_Width :=
         (if R.Outline_Style = Outline_None then Default_Outline_Width else Outline_W);
@@ -6024,7 +6100,8 @@ package body Adi.CSS_Styles is
    begin
       Take_Out (L, P, Part);
       case P is
-         when Prop_Grid_Area | Prop_Background_Image | Prop_Transform =>
+         when Prop_Grid_Area | Prop_Background_Image | Prop_Transform
+            | Prop_Text_Decoration =>
             Put (L, (P, Part, Set_Value, R));
          when Prop_Border_Radius | Prop_Border_Width | Prop_Padding =>
             Emit (Part, Intern (Length_Of (R)));
@@ -6110,7 +6187,7 @@ package body Adi.CSS_Styles is
    begin
       if P = Prop_Gap then
          Apply_Property (L, P, Part, Intern (Zero_Length));
-      elsif Parted_Properties (P) or else P = Prop_Background_Image then
+      elsif Parted_Properties (P) or else P in Prop_Background_Image | Prop_Text_Decoration then
          Put (L, (P, Part, Clear_Value, No_Value_Ref));
       else
          Clear_Property (L, P);

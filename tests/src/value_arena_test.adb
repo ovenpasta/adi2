@@ -142,6 +142,24 @@ procedure Value_Arena_Test is
    function Make_Line return Grid_Line_Value is
      (Grid_Line (Number => 2, Name => "arena-line"));
 
+   --  Decorations are held by an id.
+   procedure Test_Decorations is
+      A     : VA.Arena := VA.Open;
+      Saved : VA.Arena;
+      V     : constant Decoration_Value :=
+        (Line => Decoration_Underline, Color => C (Red), others => <>);
+      Id    : Decorations_Id;
+   begin
+      VA.Enter (A, Saved);
+      Id := Intern (V);
+      VA.Leave (Saved);
+      Assert (Decoration_Of (Id) = V and then VA.Value_Count (A) = 1,
+              "decorations: read back from the arena");
+      VA.Release (A);
+      Assert (Decoration_Of (Id) = (others => <>),
+              "decorations: a released arena's reads as none");
+   end Test_Decorations;
+
    procedure Test_Readers is
       procedure Color is new Round_Trip
         (Color_Value, Make_Color, Read => Color_Of, None => C (Transparent));
@@ -241,6 +259,7 @@ procedure Value_Arena_Test is
       Marg ("margin");
       Tracks ("track list");
       Line ("grid line");
+      Test_Decorations;
    end Test_Readers;
 
    ---------------------------------------------------------------------

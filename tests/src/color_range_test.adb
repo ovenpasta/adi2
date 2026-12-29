@@ -244,6 +244,72 @@ procedure Color_Range_Test is
    end Test_Document_Syntax;
 
    --  currentcolor is the element's own color (CSS Color 4 §6.4).
+   --  text-decoration as it paints, over spaces: no glyph is drawn.
+   procedure Test_Decorations is
+      Spaces : constant String := "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;";
+
+      procedure Paint_Spaces (Outer, Inner : String) is
+      begin
+         Paint_Document
+           ("<p style='margin:0;font-size:28px'><span style='" & Outer & "'><span style='" & Inner
+            & "'>" & Spaces & "</span></span></p>", Outer & " / " & Inner);
+      end Paint_Spaces;
+
+      function Is_Line (X, Y : Natural) return Boolean is (Near (Pixel (X, Y), (0, 0, 255)));
+      --  Rows of blue at column X.
+      function Rows (X : Natural) return Natural is
+      begin
+         return N : Natural := 0 do
+            for Y in 0 .. Canvas_H - 1 loop
+               N := N + Boolean'Pos (Is_Line (X, Y));
+            end loop;
+         end return;
+      end Rows;
+
+      --  Changes to and from blue along the first row that holds any.
+      function Changes return Natural is
+      begin
+         return N : Natural := 0 do
+            for Y in 0 .. Canvas_H - 1 loop
+               for X in 1 .. Canvas_W - 1 loop
+                  N := N + Boolean'Pos (Is_Line (X, Y) /= Is_Line (X - 1, Y));
+               end loop;
+               exit when N > 0;
+            end loop;
+         end return;
+      end Changes;
+
+      Blue : constant String := "color:rgb(0,0,255);text-decoration:underline";
+   begin
+      Section ("text-decoration paints as the box that set it says");
+      Paint_Spaces (Blue, "color:rgb(255,0,0)");
+      Assert (Rows (40) = 2 and then not Painted ((255, 0, 0)),
+              "the line is of the outer box's color:" & Rows (40)'Image);
+      Assert (Changes = 2, "and unbroken");
+      Paint_Spaces (Blue, "font-size:56px");
+      Assert (Rows (40) = 2, "and of its font's thickness:" & Rows (40)'Image);
+      Paint_Spaces (Blue, "text-decoration:line-through rgb(255,0,0)");
+      Assert (Rows (40) = 2 and then Painted ((255, 0, 0)), "two boxes' lines both paint");
+      Paint_Spaces (Blue & " 5px", "");
+      Assert (Rows (40) = 5, "a thickness:" & Rows (40)'Image);
+      Paint_Spaces (Blue & " double", "");
+      Assert (Rows (40) = 4, "double is two lines:" & Rows (40)'Image);
+      Paint_Spaces (Blue & " overline line-through", "");
+      Assert (Rows (40) = 6, "three lines of one box:" & Rows (40)'Image);
+      for Style in Decoration_Dotted .. Decoration_Wavy loop
+         declare
+            Name : constant String :=
+              (case Style is
+                  when Decoration_Dotted => "dotted",
+                  when Decoration_Dashed => "dashed",
+                  when others            => "wavy");
+         begin
+            Paint_Spaces (Blue & " " & Name, "");
+            Assert (Changes > 4, Name & " is broken along its row:" & Changes'Image);
+         end;
+      end loop;
+   end Test_Decorations;
+
    procedure Test_Current_Color is
    begin
       Section ("currentColor paints the element's color");
@@ -650,6 +716,7 @@ begin
          Test_Values;
          Test_Document;
          Test_Document_Syntax;
+         Test_Decorations;
          Test_Current_Color;
          Test_Widget_Current_Color;
          Test_Widget_Current_Color_Transition;

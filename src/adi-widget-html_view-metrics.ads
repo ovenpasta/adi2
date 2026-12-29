@@ -111,7 +111,6 @@ private package Adi.Widget.Html_View.Metrics is
       Font_Size       : Length_Value;
       Font_Weight     : Font_Weight_Value;
       Font_Style      : Font_Style_Value;
-      Text_Decoration : Text_Decoration_Value;
       Line_Height     : Line_Height_Value;
    end record;
 

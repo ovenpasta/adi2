@@ -473,13 +473,18 @@ VERTICAL_ALIGN_MAP = {
     "super": "VA_Super",
 }
 
-# CSS text-decoration values to Ada
-TEXT_DECORATION_MAP = {
-    "none": "Decoration_None",
-    "underline": "Decoration_Underline",
-    "overline": "Decoration_Overline",
-    "line-through": "Decoration_Line_Through",
-}
+# text-decoration's lines, and Ada's literal for each set of them
+TEXT_DECORATION_LINES = {"underline": 1, "overline": 2, "line-through": 4}
+TEXT_DECORATION_SETS = [
+    "Decoration_None",
+    "Decoration_Underline",
+    "Decoration_Overline",
+    "Decoration_Underline_Overline",
+    "Decoration_Line_Through",
+    "Decoration_Underline_Line_Through",
+    "Decoration_Overline_Line_Through",
+    "Decoration_All_Lines",
+]
 
 # CSS white-space values to Ada
 WHITE_SPACE_MAP = {
@@ -3372,9 +3377,38 @@ def flatten_nesting(css: str, diagnostics: list) -> str:
 HTML_ONLY_VALUES = {"display": {"flow-root", "table", "inline-table", "table-caption", "contents"}}
 
 
+def parse_text_decoration(value: str) -> Optional[tuple[str, bool]]:
+    """text-decoration as Adi.CSS_Parser reads it: Ada's literal for its
+    lines, and whether it names a style, a thickness or a color, which the
+    HTML view alone paints. None for one it does not read."""
+    lines = 0
+    seen: set[str] = set()
+    for token in split_css_whitespace_tokens(value.strip()):
+        low = token.lower()
+        if low in TEXT_DECORATION_LINES or low in ("none", "blink"):
+            kind = low
+            lines += TEXT_DECORATION_LINES.get(low, 0)
+        elif low in ("solid", "double", "dotted", "dashed", "wavy"):
+            kind = "style"
+        elif low in ("auto", "from-font") or parse_length(token):
+            kind = "thickness"
+        elif low != "inherit" and parse_color(token):
+            kind = "color"
+        else:
+            return None
+        if kind in seen:
+            return None
+        seen.add(kind)
+    if not seen or ("none" in seen and seen & {*TEXT_DECORATION_LINES, "blink"}):
+        return None
+    return TEXT_DECORATION_SETS[lines], bool(seen & {"style", "thickness", "color"})
+
+
 def is_html_only(name: str, value: str) -> bool:
     return (name.lower() in HTML_ONLY_PROPERTIES
-            or value.strip().lower() in HTML_ONLY_VALUES.get(name.lower(), set()))
+            or value.strip().lower() in HTML_ONLY_VALUES.get(name.lower(), set())
+            or (name.lower() == "text-decoration"
+                and (parse_text_decoration(value) or ("", False))[1]))
 
 
 def strip_important(value: str) -> str:
@@ -3691,7 +3725,8 @@ def validate_property_value(property_name: str, value: str) -> bool:
     if validator == "vertical-align":
         return low in VERTICAL_ALIGN_MAP
     if validator == "text-decoration":
-        return low in TEXT_DECORATION_MAP
+        #  A widget's is its lines; is_html_only has the rest.
+        return (parse_text_decoration(value) or ("", True))[1] is False
     if validator == "white-space":
         return low in WHITE_SPACE_MAP
     if validator == "direction":
@@ -5237,8 +5272,9 @@ def generate_style_chain_ada(properties: dict[str, str]) -> list[str]:
 
         # Text decoration
         elif prop == "text-decoration":
-            if value.lower() in TEXT_DECORATION_MAP:
-                ada_field = f"Text_Decoration ({TEXT_DECORATION_MAP[value.lower()]})"
+            parsed = parse_text_decoration(value)
+            if parsed and not parsed[1]:
+                ada_field = f"Text_Decoration ({parsed[0]})"
 
         # List style longhands/shorthand
         elif prop == "list-style-type":

@@ -7300,31 +7300,166 @@ package body Adi.Widget is
       Font_Key_Changed : Boolean;
       R, G, B, A : Uint8;
       Success    : Adi.SDL.C_bool;
-      Text_Size  : Size_2D;
-      Deco_Rect  : aliased SDL_FRect;
       Text_Draw_X : Pixel_Type;
       Text_Draw_Y : Pixel_Type;
-      Deco_X     : Pixel_Type;
-      Deco_W     : Pixel_Type;
-      Deco_H     : Pixel_Type;
-      Deco_Y     : Pixel_Type;
-      Deco_Offset_Y : Pixel_Type;
-      Deco_Y_Raw : Pixel_Type;
-      Ascent_Px  : Pixel_Type;
-      Descent_Px : Pixel_Type;
-      Baseline_Y_I : Integer;
-      Deco_Y_I     : Integer;
-      Deco_H_I     : Integer;
-      Draw_Underline : constant Boolean :=
-        (Style.Text_Decoration = Decoration_Underline);
-      Draw_Overline : constant Boolean :=
-        (Style.Text_Decoration = Decoration_Overline);
-      Draw_Strike : constant Boolean :=
-        (Style.Text_Decoration = Decoration_Line_Through);
-      Manual_Decoration : constant Boolean :=
-        Draw_Underline or else Draw_Overline or else Draw_Strike;
       Engine     : TTF_TextEngine_Access;
       Renderer   : constant SDL_Renderer_Ptr := Get_Renderer (Ctx);
+
+      --  The width a decorated text's lines run.
+      Lines_W    : Pixel_Type := 0.0;
+
+      --  SDL_ttf's renderer text engine fills decorations white, so they
+      --  are drawn here. D's line Line, for a box of font size Size, which
+      --  gives its place about the baseline and its auto thickness, at
+      --  least a pixel.
+      procedure Draw_Line (Line : Decoration_Line; D : Decoration_Value; Size : Pixel_Type) is
+         --  The text's face at Size.
+         Face    : constant Adi.Font.Font_Metrics :=
+           Adi.Font.Metrics
+             ((Font_Attrs with delta
+                 Size => Float'Min (Float (Size), Adi.Font.Max_Font_Size_Px)));
+         H       : constant Pixel_Type :=
+           (if D.Thickness.Kind = Thickness_Length
+            then Pixel_Type'Max
+                   (1.0, Pixel_Type'Rounding (Length_To_Px (D.Thickness.Length)))
+            else Pixel_Type'Ceiling (Pixel_Type'Max (1.0, Size / 14.0)));
+         Ascent  : constant Pixel_Type := Pixel_Type (Face.Ascent);
+         --  From the text's origin: the baseline, and Face's top.
+         Base    : constant Pixel_Type := Pixel_Type (TTF_GetFontAscent (Font));
+         Top     : constant Pixel_Type := Base - Ascent;
+         X       : constant Pixel_Type := Pixel_Type'Floor (Text_Draw_X);
+         --  A wave clears the text by its height.
+         Wave    : constant Integer :=
+           (if D.Style = Decoration_Wavy then Device_Round (H) else 0);
+         Y       : Integer;
+         C       : RGBA_8;
+
+         --  Dots, dashes and waves count from the window's x = 0, in
+         --  phase from one text to the next on the line.
+         procedure Fill (At_Y : Integer) is
+            Step  : constant Positive :=
+              (case D.Style is
+                  when Decoration_Dotted => 2 * Device_Round (H),
+                  when Decoration_Dashed => 5 * Device_Round (H),
+                  when others            => 1);
+            Mark  : constant Pixel_Type :=
+              (case D.Style is
+                  when Decoration_Dotted => H,
+                  when Decoration_Dashed => 3.0 * H,
+                  when others            => 1.0);
+            View  : Pixel_Rectangle;
+            Marks : Rectangle_List (1 .. 64);
+            Count : Natural := 0;
+            From, To, Left, Right : Integer;
+         begin
+            if D.Style not in Decoration_Dotted | Decoration_Dashed | Decoration_Wavy then
+               Fill_Rects (Get_Device (Ctx), [(X, Pixel_Type (At_Y), Lines_W, H)], C);
+               return;
+            elsif not Get_Device (Ctx).Get_Clip (View) then
+               return;
+            end if;
+            From := Integer'Max (Device_Floor (X), View.X);
+            To := Integer'Min (Device_Ceiling (X + Lines_W), View.X + View.Width);
+            Left := From - From mod Step;
+            while Left < To loop
+               Right := Integer'Min (To, Left + Device_Round (Mark));
+               if Right > From then
+                  Count := Count + 1;
+                  Marks (Count) :=
+                    (X      => Pixel_Type (Integer'Max (From, Left)),
+                     Y      => Pixel_Type (At_Y)
+                               + (if D.Style = Decoration_Wavy
+                                  then Pixel_Type'Rounding
+                                         (H * Pixel_Type (Sin (Float (Left) / Float (H), 8.0)))
+                                  else 0.0),
+                     Width  => Pixel_Type (Right - Integer'Max (From, Left)),
+                     Height => H);
+                  if Count = Marks'Last then
+                     Fill_Rects (Get_Device (Ctx), Marks, C);
+                     Count := 0;
+                  end if;
+               end if;
+               Left := Left + Step;
+            end loop;
+            Fill_Rects (Get_Device (Ctx), Marks (1 .. Count), C);
+         end Fill;
+      begin
+         if Lines_W <= 0.0 then
+            return;
+         end if;
+         CSS_Color_To_SDL (D.Used_Color, C.R, C.G, C.B, C.A);
+         C.A := Apply_Opacity (C.A, Float (Style.Opacity));
+
+         --  After the roundings a line stays a pixel clear of the baseline
+         --  below it and of the ascent's top above it.
+         case Line is
+            when Decoration_Underline =>
+               Y := Integer'Max
+                 (Device_Floor (Text_Draw_Y + Base) + 1,
+                  Device_Floor
+                    (Text_Draw_Y
+                     + Pixel_Type'Floor
+                         (Base + Pixel_Type'Max (1.0, Pixel_Type (Face.Descent) * 0.55)
+                          - H / 2.0))) + Wave;
+            when Decoration_Overline =>
+               Y := Integer'Max
+                 (Device_Floor (Text_Draw_Y + Top) + 1,
+                  Device_Floor
+                    (Text_Draw_Y
+                     + Pixel_Type'Floor
+                         (Top + Pixel_Type'Max (1.0, Ascent * 0.12 - H / 2.0)))) - Wave;
+            --  About the middle of the lowercase letters.
+            when Decoration_Line_Through =>
+               Y := Device_Floor
+                 (Text_Draw_Y + Pixel_Type'Floor (Top + Ascent * 0.72 - H / 2.0));
+         end case;
+         if D.Style = Decoration_Double then
+            --  The second away from the text, or both about its middle.
+            Fill (Y + Device_Round (H) * (case Line is
+                                             when Decoration_Underline    => 2,
+                                             when Decoration_Overline     => -2,
+                                             when Decoration_Line_Through => 1));
+            if Line = Decoration_Line_Through then
+               Y := Y - Device_Round (H);
+            end if;
+         end if;
+         Fill (Y);
+      end Draw_Line;
+
+      --  The text's decorations: a document's from the outermost box in,
+      --  lines through over the text and the others under it (CSS Text
+      --  Decoration 3, 2.1); a widget's, its Text_Decoration, over it.
+      procedure Draw_Decorations (Over_Text : Boolean) is
+         procedure Draw_Lines (D : Decoration_Value; Size : Pixel_Type) is
+         begin
+            for Line in Decoration_Line loop
+               if Draws (D.Line, Line)
+                 and then (Style.Decorations = No_Decorations
+                           or else Over_Text = (Line = Decoration_Line_Through))
+               then
+                  Draw_Line (Line, D, Size);
+               end if;
+            end loop;
+         end Draw_Lines;
+
+         --  At most Html_View.Max_Depth deep.
+         procedure Draw_From (Id : Decorations_Id) is
+            D : constant Decoration_Value := Decoration_Of (Id);
+         begin
+            if D.Above /= No_Decorations then
+               Draw_From (D.Above);
+            end if;
+            Draw_Lines (D, Font_Length_To_Px (D.Font_Size));
+         end Draw_From;
+      begin
+         if Style.Decorations /= No_Decorations then
+            Draw_From (Style.Decorations);
+         elsif Over_Text and then Style.Text_Decoration /= Decoration_None then
+            Draw_Lines ((Line       => Style.Text_Decoration,
+                         Used_Color => Style.Color,
+                         others     => <>), Pixel_Type (Font_Sz));
+         end if;
+      end Draw_Decorations;
    begin
       if Style.Display = Display_None
         or else Normalize_Visibility (Style.Visibility) = Visibility_Hidden
@@ -7359,8 +7494,7 @@ package body Adi.Widget is
          Size       => Font_Sz,
          Weight     => Style.Font_Weight,
          Style      => Style.Font_Style,
-         Decoration =>
-           (if Manual_Decoration then Decoration_None else Style.Text_Decoration),
+         Decoration => Decoration_None,
          Line_Skip  =>
            Adi.Font.Line_Skip_Override (Style.Line_Height, Pixel_Type (Font_Sz)),
          Wrap_Align =>
@@ -7490,8 +7624,15 @@ package body Adi.Widget is
       Text_Draw_X := Pixel_Type (Float'Floor (Float (Geom.X + It.Text_Offset_X)));
       Text_Draw_Y := Pixel_Type (Float'Floor (Float (Geom.Y + It.Text_Offset_Y)));
 
-      --  SDL_ttf text decorations (underline/strikethrough) can render with
-      --  incorrect RGB in renderer text-engine path; keep draw color aligned.
+      if Style.Decorations /= No_Decorations or else Style.Text_Decoration /= Decoration_None then
+         Lines_W :=
+           Pixel_Type'Ceiling
+             (Pixel_Type'Min
+                (Geom.Width, Adi.Font.Measure_Text (Font_Attrs, Content).Width));
+      end if;
+      Draw_Decorations (Over_Text => False);
+
+      --  The fills above leave the draw color theirs.
       SDL_Assert (SDL_SetRenderDrawColor (Renderer, R, G, B, A),
                   "SDL_SetRenderDrawColor");
       Success := TTF_DrawRendererText
@@ -7499,89 +7640,7 @@ package body Adi.Widget is
          C_float (Text_Draw_X),
          C_float (Text_Draw_Y));
 
-      --  SDL_ttf's renderer text engine fills decorations white; drawn here in
-      --  the text colour.
-      if Manual_Decoration then
-         Text_Size := Adi.Font.Measure_Text (Attrs => Font_Attrs, Content => Content);
-         Deco_W := Pixel_Type'Min (Geom.Width, Pixel_Type'Max (0.0, Text_Size.Width));
-         Deco_H := Pixel_Type'Max
-           (1.0,
-            Pixel_Type
-                  (Float'Ceiling
-                     (Float (Pixel_Type'Max (1.0, Pixel_Type (Font_Sz) / 14.0)))));
-         Deco_H_I := Integer (Float'Ceiling (Float (Deco_H)));
-         if Deco_H_I < 1 then
-            Deco_H_I := 1;
-         end if;
-         Deco_H := Pixel_Type (Deco_H_I);
-
-         Ascent_Px := Pixel_Type (TTF_GetFontAscent (Font));
-         Descent_Px := Pixel_Type (TTF_GetFontDescent (Font));
-         if Descent_Px < 0.0 then
-            Descent_Px := -Descent_Px;
-         end if;
-
-         if Draw_Underline then
-            Deco_Y_Raw :=
-              Ascent_Px
-              + Pixel_Type'Max (1.0, Descent_Px * 0.55)
-              - Deco_H / 2.0;
-         elsif Draw_Overline then
-            --  Place overline near the ascent top (not x-height), slightly
-            --  inset to avoid clipping while keeping it visibly high.
-            Deco_Y_Raw :=
-              Pixel_Type'Max
-                (1.0,
-                 Ascent_Px * 0.12
-                 - Deco_H / 2.0);
-         else
-            Deco_Y_Raw :=
-              --  Place strike-through around the visual middle of lowercase
-              --  glyph bodies (closer to x-height center than ascent top).
-              Ascent_Px * 0.72
-              - Deco_H / 2.0;
-         end if;
-
-         if Deco_W > 0.0 and then Deco_H > 0.0 then
-            --  Clamp relative offset against already clamped text origin, then
-            --  clamp again for final target placement to avoid scroll jitter.
-            Deco_Offset_Y := Pixel_Type (Float'Floor (Float (Deco_Y_Raw)));
-            Deco_X := Pixel_Type (Float'Floor (Float (Text_Draw_X)));
-            Deco_Y_I := Device_Floor (Text_Draw_Y + Deco_Offset_Y);
-
-            if Draw_Underline then
-               Baseline_Y_I := Device_Floor (Text_Draw_Y + Ascent_Px);
-               --  After all integer roundings, keep at least 1 px gap from
-               --  text baseline to underline top.
-               if Deco_Y_I - Baseline_Y_I < 1 then
-                  Deco_Y_I := Baseline_Y_I + 1;
-               end if;
-            elsif Draw_Overline then
-               declare
-                  Ascent_Top_I : constant Integer := Device_Floor (Text_Draw_Y);
-               begin
-                  --  After all integer roundings, keep at least 1 px gap from
-                  --  the ascent top to overline top.
-                  if Deco_Y_I - Ascent_Top_I < 1 then
-                     Deco_Y_I := Ascent_Top_I + 1;
-                  end if;
-               end;
-            end if;
-
-            Deco_Y := Pixel_Type (Deco_Y_I);
-
-            Deco_W := Pixel_Type'Max (1.0, Pixel_Type (Float'Ceiling (Float (Deco_W))));
-
-            Deco_Rect :=
-              (x => Float (Deco_X),
-               y => Float (Deco_Y),
-               w => Float (Deco_W),
-               h => Float (Deco_H));
-
-            Fill_Rects
-              (Get_Device (Ctx), [To_Rectangle (Deco_Rect)], (R, G, B, A));
-         end if;
-      end if;
+      Draw_Decorations (Over_Text => True);
 
    end Render_Text_Item;
 

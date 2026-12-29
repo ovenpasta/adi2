@@ -400,6 +400,9 @@ package body Adi.Widget.Html_View.Layout_Items is
       It.Style :=
         (if Src.Element > 0 then Element_Style (C, Src.Element, Style)
          else Resolve_Element_Style (Empty_Rule_Slots, Style, True));
+      if Src.Element = 0 then
+         Carry_Decorations (C, It.Style, Style);
+      end if;
       It.Replaced := False;
       It.Fallback := False;
       if Tag_Of (C, Src) in "img" | "svg" and then It.Style.Display /= Display_None then

@@ -61,9 +61,11 @@ with `grid-template-columns` and `-rows` as the second parts of
 `Prop_Grid_Columns` and `Prop_Grid_Rows`, the four
 placement lines as the parts of `Prop_Grid_Area`, and
 `background-position`, `-size` and `-repeat` as the parts after the
-first of `Prop_Background_Image`, lists in the background-layer store.
+first of `Prop_Background_Image`, lists in the background-layer store,
+and `text-decoration-color`, `-style` and `-thickness` as those of
+`Prop_Text_Decoration`.
 `overflow` carries none — a rule set holds it as its two axes. `Max_Rule_Slots` is the
-sum, 122, so a rule set naming the whole
+sum, 129, so a rule set naming the whole
 vocabulary fills the list exactly and no merge or inheritance pass
 composes past it. The sum does not fold at compile time, so
 `tests/src/style_property_table_test.adb` measures it through `Slots_Of`

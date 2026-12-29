@@ -35,6 +35,9 @@ with Adi.Widget.Html_View.Work;
 
 package body Adi.Widget.Html_View is
 
+   --  Of what is around the document.
+   No_Parent_Style : constant Resolved_Style := (others => <>);
+
    overriding procedure Initialize (Owner : in out Document_Owner) is
    begin
       Documents.Open (Owner);
@@ -523,6 +526,8 @@ package body Adi.Widget.Html_View is
          Document_Rules := Element_Cascade_Rules (Self, 1);
       end if;
 
+      --  The lines the view's text part has are around the document.
+      Carry_Decorations (C, Text_Part_Style, No_Parent_Style);
       Document_Style := Resolve_Element_Style (Document_Rules, Text_Part_Style, True);
       Cascade_Font_Size (C, Document_Style, Text_Part_Style);
 

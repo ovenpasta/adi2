@@ -362,6 +362,56 @@ procedure Css_Parser_Test is
                            "nor a number too long to read");
    end Test_Accepts;
 
+   --  A document reads text-decoration's shorthand and four longhands; a
+   --  widget, its lines.
+   procedure Test_Text_Decoration is
+      function A (Value : String) return Boolean is
+        (Adi.CSS_Parser.Accepts ("text-decoration", Value));
+
+      --  A widget sheet's.
+      function Line (Value : String) return Text_Decoration_Value is
+         Sheet  : Adi.CSS_Parser.Stylesheet;
+         Loaded : Boolean;
+      begin
+         Adi.CSS_Parser.Load_String (Sheet, ".x { text-decoration: " & Value & "; }", Loaded);
+         return R : constant Text_Decoration_Value :=
+           Resolve (Slots_Of (Definition (Adi.CSS_Parser.Styles_For_Class
+                                            (Sheet, "x") (Main_Part).Style).Base)).Text_Decoration
+         do
+            Adi.CSS_Parser.Destroy (Sheet);
+         end return;
+      end Line;
+   begin
+      Put_Line ("Test: text-decoration");
+      Test_Support.Assert
+        (A ("underline dotted") and then A ("rgb(1, 2, 3) WAVY 2px overline underline")
+         and then A ("red") and then A ("none solid") and then A ("from-font blink")
+         and then A ("inherit") and then A ("initial") and then A ("unset"),
+         "a document's shorthand, in any order");
+      Test_Support.Assert
+        (not A ("underline underline") and then not A ("none underline")
+         and then not A ("dotted wavy") and then not A ("red blue") and then not A ("1px auto")
+         and then not A ("underline inherit") and then not A ("frobnicate"),
+         "and what it does not take");
+      Test_Support.Assert
+        (Adi.CSS_Parser.Accepts ("text-decoration-line", "line-through underline")
+         and then Adi.CSS_Parser.Accepts ("text-decoration-color", "currentcolor")
+         and then Adi.CSS_Parser.Accepts ("text-decoration-style", "double")
+         and then Adi.CSS_Parser.Accepts ("text-decoration-thickness", "10%")
+         and then not Adi.CSS_Parser.Accepts ("text-decoration-line", "red")
+         and then not Adi.CSS_Parser.Accepts ("text-decoration-color", "underline")
+         and then not Adi.CSS_Parser.Accepts ("text-decoration-style", "solid double")
+         and then not Adi.CSS_Parser.Accepts ("text-decoration-thickness", "thick"),
+         "each longhand takes its own");
+      Test_Support.Assert
+        (Line ("line-through underline") = Decoration_Underline_Line_Through
+         and then Draws (Decoration_Underline_Line_Through, Decoration_Underline)
+         and then not Draws (Decoration_Underline_Line_Through, Decoration_Overline)
+         and then not Draws (Inherit_Decoration, Decoration_Underline)
+         and then Line ("underline dotted") = Decoration_None,
+         "a widget's is its lines, and one that names more is dropped");
+   end Test_Text_Decoration;
+
    procedure Test_Var_Resolution is
    begin
       --  @property default with var() reference
@@ -6010,6 +6060,7 @@ begin
    Test_CSS_Wide_Keywords;
    Test_Var_Resolution;
    Test_Accepts;
+   Test_Text_Decoration;
 
    Test_Font_Family;
 

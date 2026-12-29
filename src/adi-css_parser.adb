@@ -4396,7 +4396,8 @@ package body Adi.CSS_Parser is
       D_Stroke_Opacity,
       D_Stroke_Width,
       D_Text_Align,
-      D_Text_Decoration,
+      D_Text_Decoration, D_Text_Decoration_Color, D_Text_Decoration_Line,
+      D_Text_Decoration_Style, D_Text_Decoration_Thickness,
       D_Text_Overflow,
       D_Text_Wrap_Mode,
       D_Top,
@@ -4575,6 +4576,10 @@ package body Adi.CSS_Parser is
       ("stroke-width              ", D_Stroke_Width),
       ("text-align                ", D_Text_Align),
       ("text-decoration           ", D_Text_Decoration),
+      ("text-decoration-color     ", D_Text_Decoration_Color),
+      ("text-decoration-line      ", D_Text_Decoration_Line),
+      ("text-decoration-style     ", D_Text_Decoration_Style),
+      ("text-decoration-thickness ", D_Text_Decoration_Thickness),
       ("text-overflow             ", D_Text_Overflow),
       ("text-wrap-mode            ", D_Text_Wrap_Mode),
       ("top                       ", D_Top),
@@ -4945,7 +4950,14 @@ package body Adi.CSS_Parser is
         when D_Stroke_Opacity    => Whole_Of (Prop_Stroke_Opacity),
         when D_Stroke_Width      => Whole_Of (Prop_Stroke_Width),
         when D_Text_Align      => Whole_Of (Prop_Text_Align),
-        when D_Text_Decoration => Whole_Of (Prop_Text_Decoration),
+        --  In a widget sheet; Read_Text_Decoration has a document's.
+        when D_Text_Decoration | D_Text_Decoration_Line => Whole_Of (Prop_Text_Decoration),
+        when D_Text_Decoration_Color =>
+           Part_Of (Prop_Text_Decoration, Decoration_Color_Part),
+        when D_Text_Decoration_Style =>
+           Part_Of (Prop_Text_Decoration, Decoration_Style_Part),
+        when D_Text_Decoration_Thickness =>
+           Part_Of (Prop_Text_Decoration, Decoration_Thickness_Part),
         when D_Text_Overflow   => Whole_Of (Prop_Text_Overflow),
         when D_Text_Wrap_Mode  => Whole_Of (Prop_Text_Wrap_Mode),
         when D_Top             => Whole_Of (Prop_Top),
@@ -4960,12 +4972,14 @@ package body Adi.CSS_Parser is
         when D_Z_Index         => Whole_Of (Prop_Z_Index));
 
    --  Whether `unset` means `inherit` here, which it does for a
-   --  property Inherit_From carries from a widget into its parts. A
+   --  property Inherit_From carries from a widget into its parts, or a
+   --  document's element takes from its parent. A
    --  shorthand answers for the whole declaration, so one such property
    --  among the ones it fills is enough.
    function Inherits (T : Wide_Target) return Boolean is
      (for some I in 1 .. T.Count =>
-        Inheritable_Properties (T.Steps (I).Prop));
+        (if Document_Sheet then Document_Inherited_Properties (T.Steps (I).Prop)
+         else Inheritable_Properties (T.Steps (I).Prop)));
 
    --  In a document, Value has all T names take the parent's values, as
    --  if no rule named them: `inherit`, and `unset` where it is that.
@@ -5393,6 +5407,131 @@ package body Adi.CSS_Parser is
             & "' is laid out by the HTML view only; a widget stylesheet drops it");
       end Widget_Refused;
 
+      --  text-decoration and its longhands (CSS Text Decoration 3, 2;
+      --  the thickness, 4): each longhand the name covers set, those the
+      --  value omits to their initial values. A widget carries the line
+      --  alone.
+      procedure Read_Text_Decoration is
+         Covers : constant array (Slot_Part) of Boolean :=
+           [First_Part                => Key in D_Text_Decoration | D_Text_Decoration_Line,
+            Decoration_Color_Part     => Key in D_Text_Decoration | D_Text_Decoration_Color,
+            Decoration_Style_Part     => Key in D_Text_Decoration | D_Text_Decoration_Style,
+            Decoration_Thickness_Part =>
+              Key in D_Text_Decoration | D_Text_Decoration_Thickness];
+         Tokens    : Token_Vectors.Vector;
+         Has       : array (Slot_Part) of Boolean := [others => False];
+         Lines     : Natural := 0;
+         None      : Boolean := False;
+         Blinks    : Boolean := False;
+         Style     : Text_Decoration_Style_Value := Decoration_Solid;
+         Color     : Color_Value;
+         Thickness : Decoration_Thickness_Value;
+
+         --  Whether Tok, in lower case, is a line, which none is alone
+         --  among and each other may be once.
+         function Is_Line (Tok : String) return Boolean is
+            Line : constant Natural :=
+              (if Tok = "underline" then Text_Decoration_Value'Pos (Decoration_Underline)
+               elsif Tok = "overline" then Text_Decoration_Value'Pos (Decoration_Overline)
+               elsif Tok = "line-through"
+               then Text_Decoration_Value'Pos (Decoration_Line_Through)
+               else 0);
+         begin
+            if None or else (Tok = "none" and then (Lines > 0 or else Blinks))
+              or else (Line > 0 and then Lines / Line mod 2 = 1)
+              or else (Tok = "blink" and then Blinks)
+            then
+               return False;
+            end if;
+            None := Tok = "none";
+            Blinks := Blinks or else Tok = "blink";
+            Lines := Lines + Line;
+            return None or else Line > 0 or else Tok = "blink";
+         end Is_Line;
+
+         function Is_Style (Tok : String) return Boolean is
+         begin
+            Style :=
+              (if Tok = "double" then Decoration_Double
+               elsif Tok = "dotted" then Decoration_Dotted
+               elsif Tok = "dashed" then Decoration_Dashed
+               elsif Tok = "wavy" then Decoration_Wavy
+               else Decoration_Solid);
+            return Tok = "solid" or else Style /= Decoration_Solid;
+         end Is_Style;
+
+         function Is_Thickness (Tok : String) return Boolean is
+         begin
+            if Tok in "auto" | "from-font" then
+               return True;
+            elsif Parse_Length (Tok, LVal) then
+               Thickness := (Thickness_Length, To_Length (LVal));
+               return True;
+            end if;
+            return False;
+         end Is_Thickness;
+
+         procedure Take_Part (Part : Slot_Part; Given : Boolean; R : Value_Ref) is
+         begin
+            if not Covers (Part) or else (Part /= First_Part and then not Document_Sheet) then
+               return;
+            elsif Given then
+               Take (Prop_Text_Decoration, Part, R);
+            else
+               Clear_Property (Slots, Prop_Text_Decoration, Part);
+            end if;
+         end Take_Part;
+      begin
+         if LV = "inherit" then
+            Take_Part (First_Part, True, Intern (Inherit_Decoration));
+            Take_Part (Decoration_Color_Part, True, Intern (C (Inherit)));
+            Take_Part (Decoration_Style_Part, True, Intern (Inherit_Decoration_Style));
+            Take_Part (Decoration_Thickness_Part, True,
+                       Intern (Decoration_Thickness_Value'(Kind => Thickness_Inherit)));
+            return;
+         elsif LV not in "initial" | "unset" then
+            Split_Whitespace_Tokens (V, Tokens);
+            for T of Tokens loop
+               declare
+                  Tok : constant String := Lower (To_String (T));
+               begin
+                  if Covers (First_Part) and then Is_Line (Tok) then
+                     Has (First_Part) := True;
+                  elsif Covers (Decoration_Style_Part) and then not Has (Decoration_Style_Part)
+                    and then Is_Style (Tok)
+                  then
+                     Has (Decoration_Style_Part) := True;
+                  elsif Covers (Decoration_Thickness_Part)
+                    and then not Has (Decoration_Thickness_Part)
+                    and then Is_Thickness (Tok)
+                  then
+                     Has (Decoration_Thickness_Part) := True;
+                  elsif Covers (Decoration_Color_Part) and then not Has (Decoration_Color_Part)
+                    and then Tok /= "inherit" and then Parse_Color (Tok, Color)
+                  then
+                     Has (Decoration_Color_Part) := True;
+                  else
+                     Bad_Value;
+                     return;
+                  end if;
+               end;
+            end loop;
+            if Tokens.Is_Empty then
+               Bad_Value;
+               return;
+            elsif not Document_Sheet
+              and then (for some P in Slot_Part => P /= First_Part and then Has (P))
+            then
+               Widget_Refused;
+               return;
+            end if;
+         end if;
+         Take_Part (First_Part, Has (First_Part), Intern (Text_Decoration_Value'Val (Lines)));
+         Take_Part (Decoration_Color_Part, Has (Decoration_Color_Part), Intern (Color));
+         Take_Part (Decoration_Style_Part, Has (Decoration_Style_Part), Intern (Style));
+         Take_Part (Decoration_Thickness_Part, Has (Decoration_Thickness_Part), Intern (Thickness));
+      end Read_Text_Decoration;
+
       --  A box-sizing other than a widget's, in a widget stylesheet.
       --  The message is built on the heap: no frame holds text sized by
       --  the sheet.
@@ -5440,11 +5579,13 @@ package body Adi.CSS_Parser is
 
       --  Floats, generated content, masks, a background image's
       --  geometry, table borders, caption sides, breaks inside words,
-      --  stack levels and transforms are the HTML view's, keywords and all.
+      --  stack levels, transforms and how a decoration is painted are the
+      --  HTML view's, keywords and all.
       if Key in D_Float | D_Clear | D_Content | D_Mask_Image | D_Mask_Size | D_Mask_Position
               | D_Background_Position | D_Background_Repeat | D_Background_Size
               | D_Border_Collapse | D_Border_Spacing | D_Caption_Side | D_Z_Index
               | D_Overflow_Wrap | D_Word_Wrap | D_Word_Break | D_Transform | D_Translate
+              | D_Text_Decoration_Color | D_Text_Decoration_Style | D_Text_Decoration_Thickness
         and then not Document_Sheet
       then
          Widget_Refused;
@@ -5490,6 +5631,9 @@ package body Adi.CSS_Parser is
       --  view resolves against the element's parent, as color's.
       if Key = D_Background and then Document_Sheet then
          Read_Background;
+         return;
+      elsif Key in D_Text_Decoration .. D_Text_Decoration_Thickness and then Document_Sheet then
+         Read_Text_Decoration;
          return;
       end if;
 
@@ -5895,14 +6039,8 @@ package body Adi.CSS_Parser is
          end if;
       elsif Key = D_Font then
          Read_Font_Shorthand;
-      elsif Key = D_Text_Decoration then
-         if LV = "none" then Take (Prop_Text_Decoration, Intern (Decoration_None));
-         elsif LV = "underline" then Take (Prop_Text_Decoration, Intern (Decoration_Underline));
-         elsif LV = "overline" then Take (Prop_Text_Decoration, Intern (Decoration_Overline));
-         elsif LV = "line-through" then Take (Prop_Text_Decoration, Intern (Decoration_Line_Through));
-         else
-            Bad_Value;
-         end if;
+      elsif Key in D_Text_Decoration | D_Text_Decoration_Line then
+         Read_Text_Decoration;
       elsif Key = D_List_Style_Type then
          if Parse_List_Style_Type_Value (V, List_Type_Val) then
             Take (Prop_List_Style_Type, Intern (List_Type_Val));

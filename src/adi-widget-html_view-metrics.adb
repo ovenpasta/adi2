@@ -166,7 +166,7 @@ package body Adi.Widget.Html_View.Metrics is
            Size       => Float (Font_Px),
            Weight     => Style.Font_Weight,
            Style      => Style.Font_Style,
-           Decoration => Style.Text_Decoration);
+           Decoration => Default_Text_Decoration);
       Measured : Size_2D;
       Face     : Natural := 0;
       Kept     : Boolean := S'Length <= Max_Kept_Measure_Bytes;
@@ -252,7 +252,7 @@ package body Adi.Widget.Html_View.Metrics is
             Size       => Float (Font_Px),
             Weight     => Style.Font_Weight,
             Style      => Style.Font_Style,
-            Decoration => Style.Text_Decoration)));
+            Decoration => Default_Text_Decoration)));
 
    --  A line's height in Style's face, Face, at Font_Px.
    function Line_Height_In
@@ -324,7 +324,7 @@ package body Adi.Widget.Html_View.Metrics is
    end Measure_Line;
 
    function Line_Key_Of (S : Resolved_Style) return Line_Key is
-     ((S.Font_Family, S.Font_Size, S.Font_Weight, S.Font_Style, S.Text_Decoration,
+     ((S.Font_Family, S.Font_Size, S.Font_Weight, S.Font_Style,
        S.Line_Height));
 
 end Adi.Widget.Html_View.Metrics;

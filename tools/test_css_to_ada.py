@@ -1110,6 +1110,8 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
     def test_text_decoration(self):
         ada = self._gen({"text-decoration": "underline"})
         self.assertIn("Text_Decoration (Decoration_Underline)", ada)
+        ada = self._gen({"text-decoration": "line-through underline"})
+        self.assertIn("Text_Decoration (Decoration_Underline_Line_Through)", ada)
 
     def test_white_space(self):
         ada = self._gen({"white-space": "nowrap"})
@@ -1638,6 +1640,18 @@ class TestGenerateStyleRulesAda(unittest.TestCase):
             ".a { transform: translateX(1px); color: red; transform: none; translate: 1px 2px; }")
         self.assertEqual([d.code for d in diags], ["html-view-only"] * 3)
         self.assertEqual(list(rules[0].properties), ["color"])
+
+    def test_how_a_decoration_is_painted_is_refused(self):
+        #  A widget's text-decoration is its lines.
+        rules, diags = css_to_ada.parse_css_with_diagnostics(
+            ".a { text-decoration-line: underline overline; text-decoration-color: red;"
+            " text-decoration-style: dotted; text-decoration-thickness: 2px;"
+            " text-decoration: rgb(1, 2, 3) underline 2px wavy; }"
+            " .b { text-decoration-line: underline red; text-decoration: none underline;"
+            " text-decoration: dotted dashed; text-decoration: underline inherit; }")
+        self.assertEqual([d.code for d in diags],
+                         ["html-view-only"] * 4 + ["invalid-property-value"] * 4)
+        self.assertEqual(rules[0].properties, {"text-decoration": "underline overline"})
 
     def test_box_sizing_is_refused_but_border_box(self):
         #  A widget's box is its border box; only a document reads the
@@ -4187,7 +4201,7 @@ class TestCSSWideKeywords(unittest.TestCase):
         edge fails here whichever pipeline moved it.
         """
         targets = self.ada_wide_targets()
-        self.assertEqual(len(targets), 165)
+        self.assertEqual(len(targets), 169)
         for name, keys in sorted(targets.items()):
             if name in HTML_ONLY_PROPERTIES:
                 #  The HTML view's alone; the generator refuses it.
@@ -4202,6 +4216,9 @@ class TestCSSWideKeywords(unittest.TestCase):
                     else {("Prop_Transform", "First_Part")} if name == "transform"
                     else {("Prop_Transform", "Translate_Part")} if name == "translate"
                     else {("Prop_Overflow_Wrap", None)} if name in ("word-wrap", "word-break")
+                    #  text-decoration's, but its line, parts of it.
+                    else {("Prop_Text_Decoration", "Decoration_" + last.rpartition("-")[2].capitalize()
+                           + "_Part")} if name.startswith("text-decoration-")
                     else {(prop, None)}, name)
                 continue
             if name == "background-image":

@@ -33,6 +33,7 @@ procedure Style_Property_Table_Test is
       or else L.Font_Weight       /= R.Font_Weight
       or else L.Font_Style        /= R.Font_Style
       or else L.Text_Decoration   /= R.Text_Decoration
+      or else L.Decorations       /= R.Decorations
       or else L.List_Style_Type   /= R.List_Style_Type
       or else L.List_Style_Image  /= R.List_Style_Image
       or else L.List_Style_Position /= R.List_Style_Position
@@ -87,7 +88,7 @@ procedure Style_Property_Table_Test is
       or else L.Translation       /= R.Translation
       or else L.Box_Sizing        /= R.Box_Sizing);
 
-   --  A style that differs from the default in every one of the 96
+   --  A style that differs from the default in every one of the 97
    --  value fields, so copying one property's fields out of it is a change
    --  the test can see.
    Contrast : constant Resolved_Style :=
@@ -121,6 +122,7 @@ procedure Style_Property_Table_Test is
       Text_Align          => Text_Center,
       Vertical_Align      => VA_Middle,
       Text_Decoration     => Decoration_Underline,
+      Decorations         => Intern (Decoration_Value'(Line => Decoration_Overline, others => <>)),
       List_Style_Type     => List_String ("*"),
       List_Style_Image    => List_Image ("marker.png"),
       List_Style_Position => List_Inside,
@@ -523,16 +525,18 @@ procedure Style_Property_Table_Test is
    --  All_Set is a named aggregate over every Style_Rules component, so
    --  a new field stops this unit compiling until it is named there
    --  too. A document's sheet alone sets background-image's geometry,
-   --  transform, translate and overflow-wrap: a rule set holds none.
+   --  transform, translate, overflow-wrap and how a text-decoration is
+   --  painted: a rule set holds none.
    procedure Test_Slot_Bound_Holds_The_Vocabulary is
       Every : constant Rule_Slots := Slots_Of (All_Set);
-      Alone : constant := 3;
+      Alone : constant := 6;
    begin
       Section ("Max_Rule_Slots is what the whole vocabulary fills");
 
       Assert (Slot_Count (Every) + Background_Geometry'Length + Alone = Max_Rule_Slots,
               "a rule set naming every property fills the list, but for the"
-              & " background's geometry, the transforms and overflow-wrap, not" & Natural'Image (Slot_Count (Every)) & " of"
+              & " background's geometry, the transforms, overflow-wrap and a"
+              & " text-decoration's paint, not" & Natural'Image (Slot_Count (Every)) & " of"
               & Natural'Image (Max_Rule_Slots));
    end Test_Slot_Bound_Holds_The_Vocabulary;
 

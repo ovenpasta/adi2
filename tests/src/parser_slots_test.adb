@@ -60,12 +60,14 @@ procedure Parser_Slots_Test is
    --  where the parser wrote what Slots_Of would have written.
    --  Resolve reads the slots themselves; resolving the record they
    --  name is the reference it answers to.
-   --  background-position, -size and -repeat, transform, translate and
-   --  overflow-wrap are slots alone.
+   --  background-position, -size and -repeat, text-decoration-color,
+   --  -style and -thickness, transform, translate and overflow-wrap are
+   --  slots alone.
    procedure Check_Resolves (L : Rule_Slots; Where : String) is
       Got : constant Resolved_Style :=
         (Resolve (L) with delta Background_Geometry => No_Background_Geometry,
                                 Translation         => No_Value_Ref,
+                                Decorations         => No_Decorations,
                                 Overflow_Wrap       => Default_Overflow_Wrap);
    begin
       Assert (Got = Resolve (Rules_Of (L)),
@@ -76,7 +78,7 @@ procedure Parser_Slots_Test is
    function Slots_Alone (L : Rule_Slots) return Boolean is
      (for some I in 1 .. Slot_Count (L) =>
         Slot_Property (L, I) in Prop_Transform | Prop_Overflow_Wrap
-        or else (Slot_Property (L, I) = Prop_Background_Image
+        or else (Slot_Property (L, I) in Prop_Background_Image | Prop_Text_Decoration
                  and then Slot_Part_Of (L, I) /= First_Part));
 
    procedure Check_Canonical (L : Rule_Slots; Where : String) is
@@ -252,7 +254,7 @@ procedure Parser_Slots_Test is
      & " min-height: 2px; max-height: 200px;"
      & " font-family: sans-serif; font-size: 12px; font-weight: bold;"
      & " font-style: italic; text-align: center; vertical-align: middle;"
-     & " text-decoration: underline; list-style-type: disc;"
+     & " text-decoration: red wavy underline 2px; list-style-type: disc;"
      & " list-style-image: url(m.png); list-style-position: inside;"
      & " white-space: pre; text-overflow: ellipsis;"
      & " direction: rtl; unicode-bidi: isolate;"
@@ -606,6 +608,12 @@ procedure Parser_Slots_Test is
       D ("stroke-width: 2px", "stroke_width/0"),
       D ("text-align: center", "text_align/0"),
       D ("text-decoration: underline", "text_decoration/0"),
+      D ("text-decoration: wavy underline",
+         "text_decoration/0 text_decoration/1 text_decoration/2 text_decoration/3"),
+      D ("text-decoration-color: red", "text_decoration/1"),
+      D ("text-decoration-line: underline", "text_decoration/0"),
+      D ("text-decoration-style: dotted", "text_decoration/2"),
+      D ("text-decoration-thickness: 1px", "text_decoration/3"),
       D ("text-overflow: ellipsis", "text_overflow/0"),
       D ("text-wrap-mode: nowrap", "text_wrap_mode/0"),
       D ("top: 1px", "top/0"),
@@ -767,10 +775,12 @@ procedure Parser_Slots_Test is
    --  `initial` reaches every value the property carries and no other,
    --  so it names the keys the table above gives the name. A shorthand
    --  is the one place the two can part: a value of it may leave a
-   --  longhand unnamed where `initial` clears all of them.
+   --  longhand unnamed where `initial` clears all of them. A widget
+   --  sheet, which reads it, holds text-decoration's lines alone.
    function Initial_Keys (Decl, Keys : String) return String is
      (if Name_Of (Decl) = "list-style"
       then "list_style_type/0 list_style_image/0 list_style_position/0"
+      elsif Name_Of (Decl) = "text-decoration" then "text_decoration/0"
       else Keys);
 
    procedure Test_Initial_Names_The_Same_Keys is
@@ -986,15 +996,15 @@ procedure Parser_Slots_Test is
    end Test_In_Place_Folds;
 
    --  What a document's element inherits is what a widget's part does
-   --  but text-overflow and cursor.
+   --  but text-decoration, text-overflow and cursor.
    procedure Test_Document_Inheritance is
    begin
-      Section ("a document inherits a part's properties but two");
+      Section ("a document inherits a part's properties but three");
       for P in CSS_Property loop
          Assert (Document_Inherited_Properties (P)
                    = (Inheritable_Properties (P)
-                      and then P not in Prop_Text_Overflow | Prop_Cursor),
-                 P'Image & " inherits in a document as in a part, text-overflow"
+                      and then P not in Prop_Text_Decoration | Prop_Text_Overflow | Prop_Cursor),
+                 P'Image & " inherits in a document as in a part, text-decoration, text-overflow"
                  & " and cursor aside");
       end loop;
    end Test_Document_Inheritance;

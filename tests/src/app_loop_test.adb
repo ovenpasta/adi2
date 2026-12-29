@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Environment_Variables;
 with Ada.Text_IO;  use Ada.Text_IO;
 with Adi.SDL;      use Adi.SDL;
+with Adi.SDL.Events;
 with Adi.SDL.TTF;
 with Adi.App;
 with Adi.Window;   use Adi.Window;
@@ -46,6 +47,44 @@ procedure App_Loop_Test is
       end if;
    end Destroy_From_Tick;
 
+   --  Android's window comes back from the background blank, with this
+   --  event and no other: it is drawn again though nothing changed.
+   procedure Test_Restore is
+      Win    : Window_Handle := Create_Window_Handle ("Restored", (320.0, 240.0));
+      Settle : constant := 10;
+      Frames : Natural := 0;
+      Before : Natural := 0;
+      Idle   : Boolean := False;
+
+      procedure On_Tick (DT : Duration) is
+         pragma Unreferenced (DT);
+         use Adi.SDL.Events;
+         Event : aliased SDL_Event :=
+           (Event_Type => SDL_EVENT_WINDOW_RESTORED, others => <>);
+         Drawn : constant Natural := Get_Frame_Stats (Win).Frame_No;
+      begin
+         Frames := Frames + 1;
+         if Frames = Settle then
+            Before := Drawn;
+         elsif Frames = 2 * Settle then
+            Idle := Drawn = Before;
+            Before := Drawn;
+            Test_Support.Assert (Boolean (SDL_PushEvent (Event'Access)),
+                                 "the event is posted");
+         elsif Frames = 3 * Settle then
+            Test_Support.Assert (Idle, "an unchanged window is not drawn");
+            Test_Support.Assert (Drawn > Before, "a restored one is");
+            Destroy (Win);
+         end if;
+      end On_Tick;
+   begin
+      Set_Root (Win, Adi.Widget.Box."+" (Adi.Widget.Box.Create_Handle));
+      Connect_Tick (Win, On_Tick'Unrestricted_Access);
+      A.Add_Window (Win);
+      A.Run;
+      Test_Support.Assert (Frames = 3 * Settle, "the loop ran to the end");
+   end Test_Restore;
+
    procedure Ensure_SDL_Initialized (Ready : out Boolean) is
       Ok     : Adi.SDL.C_bool;
       Ttf_Ok : Adi.SDL.C_bool;
@@ -87,6 +126,7 @@ begin
                         "the loop left the window handle stale");
    Test_Support.Assert (Is_Valid (Keep_Alive),
                         "the other window was untouched");
+   Test_Restore;
    Destroy (Keep_Alive);
 
    Test_Support.Finish;

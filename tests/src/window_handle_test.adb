@@ -7,9 +7,11 @@ with Adi.SDL.TTF;
 with Adi.SDL.Events;
 with Adi.SDL.Render;
 with Adi.Core;
+with Adi.CSS_Styles;
 with Adi.Window;   use Adi.Window;
 with Adi.Widget;
 with Adi.Widget.Box; use Adi.Widget.Box;
+with SDL_Stand_Ins;
 with Test_Support;
 
 procedure Window_Handle_Test is
@@ -44,6 +46,26 @@ procedure Window_Handle_Test is
 
       SDL_Ready := Ready;
    end Ensure_SDL_Initialized;
+
+   procedure Test_Create_Where_Size_Is_Fixed is
+      Ready  : Boolean;
+      Win    : Window_Handle;
+      Before : Natural;
+   begin
+      Put_Line ("Test: a window whose size cannot be set");
+      Ensure_SDL_Initialized (Ready);
+      if not Ready then
+         return;
+      end if;
+      Before := SDL_Stand_Ins.Size_Requests;
+      Win := Create_Window_Handle
+        ("Fixed size", Extent (Adi.CSS_Styles.Px (320.0), Adi.CSS_Styles.Px (240.0)));
+      Test_Support.Assert (SDL_Stand_Ins.Size_Requests > Before, "the size was asked for");
+      Test_Support.Assert (Is_Valid (Win), "the window opens without it");
+      Test_Support.Assert (Actual_Size (Win) /= (0.0, 0.0),
+                           "and has the size SDL reports");
+      Destroy (Win);
+   end Test_Create_Where_Size_Is_Fixed;
 
    procedure On_Window_Tick (DT : Duration) is
       pragma Unreferenced (DT);
@@ -421,6 +443,7 @@ begin
    Test_Stale_Handle_Results;
    Test_Destroy_Clears_Window_Refs;
    Test_Destroy_Removes_Overlay;
+   Test_Create_Where_Size_Is_Fixed;
 
    Test_Support.Finish;
 end Window_Handle_Test;

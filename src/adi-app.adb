@@ -159,7 +159,9 @@ package body Adi.App is
                             end if;
                         end if;
 
-                    when SDL_EVENT_WINDOW_EXPOSED =>
+                    --  Back from the background, Android's window is blank
+                    when SDL_EVENT_WINDOW_EXPOSED
+                       | SDL_EVENT_WINDOW_RESTORED =>
                         if Have_Main then
                             Adi.Window.Request_Redraw (Main);
                         end if;

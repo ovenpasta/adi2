@@ -247,10 +247,11 @@ package body Adi.Font is
    --  an explicit designated type.
    type Font_Path_Ref is access constant String;
 
-   Linux_Fallback_Paths : constant array (Positive range 1 .. 3) of Font_Path_Ref :=
+   Linux_Fallback_Paths : constant array (Positive range 1 .. 4) of Font_Path_Ref :=
      [1 => new String'("/usr/share/fonts"),
       2 => new String'("/usr/local/share/fonts"),
-      3 => new String'("/usr/share/fonts/truetype")];
+      3 => new String'("/usr/share/fonts/truetype"),
+      4 => new String'("/system/fonts")];  --  Android
 
    --  macOS bundles UI fonts (Helvetica, Menlo, …) under /System/Library/Fonts,
    --  bundled-but-not-system fonts (Arial, Courier New, Georgia, …) under its
@@ -270,11 +271,14 @@ package body Adi.Font is
       Family_Name : Font_Path_Ref;  --  lowercased expected TTF family name
    end record;
 
-   Linux_Fallback_Fonts : constant array (Positive range 1 .. 2) of Fallback_Font_Entry :=
+   --  Roboto is Android's, last here and below, as Droid Sans Mono is.
+   Linux_Fallback_Fonts : constant array (Positive range 1 .. 3) of Fallback_Font_Entry :=
      [1 => (File_Prefix => new String'("DejaVuSans"),
             Family_Name => new String'("dejavu sans")),
       2 => (File_Prefix => new String'("NotoSans"),
-            Family_Name => new String'("noto sans"))];
+            Family_Name => new String'("noto sans")),
+      3 => (File_Prefix => new String'("Roboto"),
+            Family_Name => new String'("roboto"))];
 
    --  macOS UI fonts. Helvetica and HelveticaNeue ship on every install;
    --  Arial is in /System/Library/Fonts/Supplemental on consumer macOS.
@@ -340,7 +344,8 @@ package body Adi.Font is
    Linux_Sans : aliased constant Fallback_Font_List :=
      [(new String'("DejaVuSans"),      new String'("dejavu sans")),
       (new String'("NotoSans"),        new String'("noto sans")),
-      (new String'("LiberationSans"),  new String'("liberation sans"))];
+      (new String'("LiberationSans"),  new String'("liberation sans")),
+      (new String'("Roboto"),          new String'("roboto"))];
 
    Linux_Serif : aliased constant Fallback_Font_List :=
      [(new String'("DejaVuSerif"),     new String'("dejavu serif")),
@@ -350,7 +355,8 @@ package body Adi.Font is
    Linux_Mono : aliased constant Fallback_Font_List :=
      [(new String'("DejaVuSansMono"),  new String'("dejavu sans mono")),
       (new String'("NotoSansMono"),    new String'("noto sans mono")),
-      (new String'("LiberationMono"),  new String'("liberation mono"))];
+      (new String'("LiberationMono"),  new String'("liberation mono")),
+      (new String'("DroidSansMono"),   new String'("droid sans mono"))];
 
    --  The desktop UI face ahead of the sans list, in the order
    --  fontconfig's 60-latin.conf prefers it. Distributions differ on
@@ -361,7 +367,8 @@ package body Adi.Font is
       (new String'("Cantarell"),       new String'("cantarell")),
       (new String'("DejaVuSans"),      new String'("dejavu sans")),
       (new String'("NotoSans"),        new String'("noto sans")),
-      (new String'("LiberationSans"),  new String'("liberation sans"))];
+      (new String'("LiberationSans"),  new String'("liberation sans")),
+      (new String'("Roboto"),          new String'("roboto"))];
 
    --  Z003 is URW's Chancery, which the ghostscript fonts install;
    --  Comic Sans MS arrives with the Microsoft core fonts. fontconfig

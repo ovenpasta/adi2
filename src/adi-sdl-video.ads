@@ -193,6 +193,11 @@ package Adi.SDL.Video is
         Convention => C,
         External_Name => "SDL_StopTextInput";
 
+   function SDL_HasScreenKeyboardSupport return C_bool
+   with Import => True,
+        Convention => C,
+        External_Name => "SDL_HasScreenKeyboardSupport";
+
    procedure SDL_DestroyWindow (window : SDL_Window_Ptr)
    with Import => True,
         Convention => C,

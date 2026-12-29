@@ -2238,7 +2238,7 @@ A character the face has no glyph for is drawn from the platform's coverage face
 
 `Find` searches system font directories for a font by its TTF family name. It scans recursively:
 
-- **Linux:** `/usr/share/fonts`, `/usr/local/share/fonts`, `/usr/share/fonts/truetype`
+- **Linux:** `/usr/share/fonts`, `/usr/local/share/fonts`, `/usr/share/fonts/truetype`; Android's `/system/fonts`
 - **Windows:** `C:\Windows\Fonts`, `C:\WINNT\Fonts`
 
 ```ada

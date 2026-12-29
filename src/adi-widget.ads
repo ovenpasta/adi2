@@ -663,7 +663,9 @@ package Adi.Widget is
    --  Whether the widget acts on this key itself while focused. The
    --  window scrolls by the keys a focused widget does not take, as a
    --  browser does for a key no handler prevents, so a widget that acts
-   --  on a key in On_Key_Down names it here too.
+   --  on a key in On_Key_Down names it here too. One with On_Text_Input
+   --  names the letter keys: a screen keyboard, as Android's, comes up
+   --  for a widget that takes SDL_SCANCODE_A.
    function Takes_Key
      (W        : Widget;
       Scancode : Adi.SDL.Events.SDL_Scancode;

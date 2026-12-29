@@ -233,7 +233,7 @@ package body Adi.App is
                    return SDL_APP_SUCCESS;
                end if;
 
-           when SDL_EVENT_WINDOW_EXPOSED =>
+           when SDL_EVENT_WINDOW_EXPOSED | SDL_EVENT_WINDOW_RESTORED =>
                if Have_Main then
                    Adi.Window.Request_Redraw (Main);
                end if;

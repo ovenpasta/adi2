@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Environment_Variables;
 with Adi.SDL;                 use Adi.SDL;
 with Adi.SDL.TTF;
+with Adi.SDL.Video;
 with Adi.Widget;              use Adi.Widget;
 with Adi.Widget.Box;          use Adi.Widget.Box;
 with Adi.Widget.Button;
@@ -11,6 +12,7 @@ with Adi.Widget.Text_Input;
 with Adi.Widget_Styles;       use Adi.Widget_Styles;
 with Adi.CSS_Styles;          use Adi.CSS_Styles;
 with Adi.Window;
+with SDL_Stand_Ins;
 with Test_Support;            use Test_Support;
 
 --  Window.Set_Focus moves focus only to a widget that can take it, and
@@ -30,6 +32,46 @@ procedure Set_Focus_Test is
 
    function New_Field return Widget_Handle is
      (Adi.Widget.Text_Input."+" (Adi.Widget.Text_Input.Create_Handle));
+
+   procedure Test_Text_Input is
+      function Text_Input_Active
+        (Window : Adi.SDL.Video.SDL_Window_Ptr) return C_bool
+        with Import, Convention => C, External_Name => "SDL_TextInputActive";
+      function Stop_Text_Input
+        (Window : Adi.SDL.Video.SDL_Window_Ptr) return C_bool
+        renames Adi.SDL.Video.SDL_StopTextInput;
+
+      Root   : constant Adi.Widget.Box.Box_Handle := Adi.Widget.Box.Create_Handle;
+      Field  : constant Widget_Handle := New_Field;
+      Button : constant Widget_Handle :=
+        Adi.Widget.Button.To_Widget_Handle (Adi.Widget.Button.Create_Handle ("button"));
+      W      : Adi.Window.Window_Handle;
+
+      function Active return Boolean is
+        (Boolean (Text_Input_Active (Adi.Window.Get_SDL_Window (W))));
+   begin
+      Section ("Text input goes with the focus");
+      Add_Child (+Root, Field);
+      Add_Child (+Root, Button);
+      W := Adi.Window.Create_Window_Handle ("Text input", (300.0, 300.0));
+      Adi.Window.Set_Root (W, +Root);
+      Adi.Window.Render (W);
+
+      Adi.Window.Set_Focus (W, Button);
+      Assert (Active, "for any widget, where there is no screen keyboard");
+
+      SDL_Stand_Ins.Screen_Keyboard := True;
+      Adi.Window.Set_Focus (W, Field);
+      Assert (Active, "a text field brings a screen keyboard up");
+      Assert (Boolean (Stop_Text_Input (Adi.Window.Get_SDL_Window (W))),
+              "the user puts it away");
+      Adi.Window.Set_Focus (W, Field);
+      Assert (Active, "and has it back from the field, still focused");
+      Adi.Window.Set_Focus (W, Button);
+      Assert (not Active, "a button does not bring it up");
+      SDL_Stand_Ins.Screen_Keyboard := False;
+      Adi.Window.Destroy (W);
+   end Test_Text_Input;
 
    procedure Test_Set_Focus is
       Root     : constant Adi.Widget.Box.Box_Handle :=
@@ -185,6 +227,7 @@ begin
    Ensure_SDL_Initialized (Ready);
    if Ready then
       Test_Set_Focus;
+      Test_Text_Input;
    end if;
 
    Finish;

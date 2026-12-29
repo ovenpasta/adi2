@@ -1,0 +1,27 @@
+pragma Ada_2022;
+
+with Adi.SDL;
+with Adi.SDL.Video;
+with Interfaces.C;
+
+--  In a test that withs this, Adi calls these in place of SDL's own, for
+--  what the dummy driver has no way to show: a window that cannot be sized,
+--  as on Android, and a screen keyboard.
+package SDL_Stand_Ins is
+
+   Size_Requests : Natural := 0;
+
+   --  Fails, as Android's always does
+   function Set_Window_Size
+     (Win : Adi.SDL.Video.SDL_Window_Ptr; Width, Height : Interfaces.C.int)
+      return Adi.SDL.C_bool
+     with Export, Convention => C, External_Name => "SDL_SetWindowSize";
+
+   Screen_Keyboard : Boolean := False;
+
+   function Has_Screen_Keyboard return Adi.SDL.C_bool is
+     (Adi.SDL.C_bool (Screen_Keyboard))
+     with Export, Convention => C,
+          External_Name => "SDL_HasScreenKeyboardSupport";
+
+end SDL_Stand_Ins;

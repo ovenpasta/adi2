@@ -1042,7 +1042,7 @@ package body Adi.Window is
    end Window_Minimum;
 
    procedure Apply_Window_Min_Size_From_Layout (W : in out Window) is
-      Success : Adi.SDL.C_bool;
+      Ignored : Adi.SDL.C_bool;
    begin
       if not W.Enforce_Layout_Min_Size or else not Is_Live (W) then
          return;
@@ -1073,9 +1073,9 @@ package body Adi.Window is
          --  user drag below the minimum would see the window jump back
          --  on every relayout. Root_Geometry keeps the layout at it.
          if Min_W /= W.Applied_Min_W or else Min_H /= W.Applied_Min_H then
-            Success := Adi.SDL.Video.SDL_SetWindowMinimumSize
+            --  Not on Android, whose windows have the size they are given
+            Ignored := Adi.SDL.Video.SDL_SetWindowMinimumSize
               (W.Internal.win, int (Min_W), int (Min_H));
-            SDL_Assert (Success, "SDL_SetWindowMinimumSize");
             W.Applied_Min_W := Min_W;
             W.Applied_Min_H := Min_H;
          end if;
@@ -1786,14 +1786,13 @@ package body Adi.Window is
      (W       : in out Window;
       Enabled : Boolean := True)
    is
-      Success : Adi.SDL.C_bool;
+      Ignored : Adi.SDL.C_bool;
    begin
       W.Enforce_Layout_Min_Size := Enabled;
       if Enabled then
          Apply_Window_Min_Size_From_Layout (W);
       elsif W.Internal /= null and then W.Internal.win /= null then
-         Success := Adi.SDL.Video.SDL_SetWindowMinimumSize (W.Internal.win, 1, 1);
-         SDL_Assert (Success, "SDL_SetWindowMinimumSize");
+         Ignored := Adi.SDL.Video.SDL_SetWindowMinimumSize (W.Internal.win, 1, 1);
          W.Applied_Min_W := 1;
          W.Applied_Min_H := 1;
       end if;
@@ -2742,6 +2741,26 @@ package body Adi.Window is
       W.Scroll_Claimed := False;
    end Release_Pressed_Widget;
 
+   --------------------------
+   -- Start_Text_Input_For --
+   --------------------------
+
+   --  Text input for the widget with the focus. A screen keyboard comes
+   --  up with it, so there only for one that takes a letter key, as text
+   --  widgets do; again for the one that had the focus, as the user may
+   --  have put it away.
+   procedure Start_Text_Input_For (W : Window; Focus : Widget_Handle) is
+      Ignore : Adi.SDL.C_bool;
+   begin
+      if Takes_Key (Focus, Adi.SDL.Events.SDL_SCANCODE_A, 0)
+        or else not Boolean (Adi.SDL.Video.SDL_HasScreenKeyboardSupport)
+      then
+         Ignore := Adi.SDL.Video.SDL_StartTextInput (W.Internal.win);
+      else
+         Ignore := Adi.SDL.Video.SDL_StopTextInput (W.Internal.win);
+      end if;
+   end Start_Text_Input_For;
+
    ------------------------
    -- Set_Focused_Widget --
    ------------------------
@@ -2768,6 +2787,9 @@ package body Adi.Window is
       end if;
 
       if Candidate = Old then
+         if Is_Valid (Candidate) then
+            Start_Text_Input_For (W, Candidate);
+         end if;
          return;
       end if;
 
@@ -2794,7 +2816,7 @@ package body Adi.Window is
       W.Focused_Widget := Candidate;
 
       if Is_Valid (Candidate) then
-         Ignore := Adi.SDL.Video.SDL_StartTextInput (W.Internal.win);
+         Start_Text_Input_For (W, Candidate);
          Set_Focused (Candidate, True);
          On_Focus_Gained (Candidate);
       else
@@ -4700,13 +4722,13 @@ function Get_Size (W : in out Window) return Size_2D is
             R : constant Resolved_Extent :=
               Resolve_Extent (S, Scale, Density, Usable,
                               Adi.Layout_Util.Get_Px_Maps_To_Dip);
+            --  A window that cannot be sized, as on Android, has a size of
+            --  its own, which is read back below.
+            Ignored : constant Adi.SDL.C_bool :=
+              Adi.SDL.Video.SDL_SetWindowSize
+                (Win, int (R.Coords.Width), int (R.Coords.Height));
          begin
-            if not Boolean (Adi.SDL.Video.SDL_SetWindowSize
-                              (Win, int (R.Coords.Width),
-                               int (R.Coords.Height)))
-            then
-               Fail ("window could not be sized to its requested extent");
-            end if;
+            null;
          end;
 
          --  SetWindowSize is asynchronous, so go on only once the window

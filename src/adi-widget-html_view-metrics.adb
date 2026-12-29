@@ -4,6 +4,7 @@
 pragma Ada_2022;
 
 with Adi.CSS_Calc;
+with Adi.SDL.TTF;
 
 package body Adi.Widget.Html_View.Metrics is
 
@@ -211,7 +212,8 @@ package body Adi.Widget.Html_View.Metrics is
          end if;
       end if;
 
-      if S'Length > 0 and then (Measured.Width <= 0.0 or else Measured.Height <= 0.0) then
+      --  No face opened: text that draws nothing has a height.
+      if S'Length > 0 and then Measured.Height <= 0.0 then
          return
            (Width  => Pixel_Type'Max (1.0, Pixel_Type (S'Length) * Font_Px * 0.55),
             Height => Pixel_Type'Max (1.0, Font_Px * 1.2));
@@ -219,6 +221,26 @@ package body Adi.Widget.Html_View.Metrics is
 
       return Measured;
    end Measure_Text;
+
+   function Hyphen (Style : Resolved_Style) return String is
+      use type Adi.SDL.TTF.TTF_Font_Access;
+      Code : constant := 16#2010#;
+      --  One no text is drawn in, so that it has no coverage faces to
+      --  answer for it.
+      Face : constant Adi.SDL.TTF.TTF_Font_Access :=
+        Adi.Font.Get_TTF_Font
+          (Adi.Font.Make_Attributes
+             (Family     => Style.Font_Family,
+              Size       => 1.0,
+              Weight     => Style.Font_Weight,
+              Style      => Style.Font_Style,
+              Decoration => Default_Text_Decoration,
+              Wrap_Align => Adi.Font.Wrap_Right));
+   begin
+      return
+        (if Face /= null and then Boolean (Adi.SDL.TTF.TTF_FontHasGlyph (Face, Code))
+         then Adi.UTF8.Encode (Code) else "-");
+   end Hyphen;
 
    --  The face a style's text is set in, as Adi.Font measured it.
    function Face_Metrics

@@ -614,6 +614,37 @@ procedure Html_View_Rtl_Test is
                 and then Right_Of (Bet) < Geometry_Of ("fourteen").X,
               "the second line reordered on its own: the Hebrew at its end, the left");
 
+      Section ("bidi: soft hyphens");
+      Lay_Out ("<p dir=""rtl"">" & Alef & "</p>");
+      declare
+         Alone : constant Pixel_Type := Geometry_Of (Alef).Width;
+         Shy   : constant String := U ([1 => 16#AD#]);
+
+         --  First as drawn at the end of a line broken after it.
+         function Broken (First : String) return String is
+           (if Text_Item (First & Shy & "-") > 0 then First & Shy & "-"
+            else First & Shy & Character'Val (16#E2#) & Character'Val (16#80#) & Character'Val (16#90#));
+
+         --  First, a soft hyphen after it, and Bet in a block that holds
+         --  one of them: broken between, First's right edge at Right.
+         procedure Check (Dir, First, Class : String; RTL : Boolean; Right : Pixel_Type; What : String) is
+         begin
+            Lay_Out ("<p dir='" & Dir & "' style='width:" & Integer'Image (Integer (Alone + 12.0))
+                     & "px'><span class='" & Class & "'>" & First & "&shy;</span>" & Bet & "</p>");
+            Assert (Text_Item (Broken (First)) > 0
+                      and then Geometry_Of (Bet).Y > Geometry_Of (Broken (First)).Y
+                      and then Shaped_RTL (Broken (First)) = RTL
+                      and then abs (Right_Of (Broken (First)) - Right) < 1.0,
+                    What & Geometry_Of (Broken (First))'Image);
+         end Check;
+      begin
+         Check ("rtl", Alef, "he", True, Pixel_Type'Rounding (Alone + 12.0),
+                "a Hebrew word broken in rtl ends in its hyphen, at its left");
+         Assert (Geometry_Of (Broken (Alef)).Width > Alone + 2.0, "which takes room");
+         Check ("ltr", Alef, "he", True, Geometry_Of (Broken (Alef)).Width, "and in ltr");
+         Check ("rtl", "abc", "lat", False, Pixel_Type'Rounding (Alone + 12.0), "a Latin one at its right");
+      end;
+
       Section ("bidi: what does not need it");
       Lay_Out ("<p dir=""ltr"" class=""lat"">abc def</p><p>" & Alef & "</p>");
       Assert (T.Document_Item (W, Text_Item ("abc")).Shaping = Adi.Bidi.Shape_Default,

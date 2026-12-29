@@ -3,7 +3,6 @@
 
 pragma Ada_2022;
 
-with Ada.Strings.Fixed;
 with GNAT.UTF_32;
 
 with Adi.Bidi;
@@ -65,7 +64,7 @@ package body Adi.Widget.Html_View.Selection is
    --  The bytes of an item's text ahead of its run's own, Length being
    --  the text's: a collapsed space.
    function Lead_Of (Run : Text_Run; Length : Natural) return Natural is
-     (if Run.Kind = Collapsed_Space then 0 else Length - Run.Length);
+     (if Run.Kind = Collapsed_Space then 0 else Length - Run.Length - Natural (Run.Hyphen));
 
    --  Where the first Column bytes of an item drawing Run end in the
    --  document: ahead of its collapsed space, at the white space it
@@ -77,7 +76,9 @@ package body Adi.Widget.Html_View.Selection is
       Offset : Positive := Run.Start.Offset;
    begin
       if Column >= Lead then
-         return (Run.Start.Node, Offset + (Column - Lead));
+         --  A hyphen drawn after it is none of the document's.
+         return (Run.Start.Node,
+                 Offset + Natural'Min (Column, Length - Natural (Run.Hyphen)) - Lead);
       end if;
       declare
          Text : Unbounded_String renames
@@ -266,17 +267,33 @@ package body Adi.Widget.Html_View.Selection is
 
    NBSP : constant String := UTF8.Encode (16#A0#);
 
-   --  Text with a space for each no-break space.
+   --  The first no-break space or soft hyphen in Text, 0 for none, each
+   --  Mark_Length bytes: a search reads a space for the one, nothing for
+   --  the other.
+   Mark_Length : constant := 2;
+   function Next_Mark (Text : String) return Natural is
+   begin
+      for I in Text'First .. Text'Last - 1 loop
+         if Text (I) = NBSP (1) and then Text (I .. I + 1) in NBSP | Soft_Hyphen then
+            return I;
+         end if;
+      end loop;
+      return 0;
+   end Next_Mark;
+
+   function Read_As (Mark : String) return String is (if Mark = NBSP then " " else "");
+
+   --  Text as a search reads its marks.
    function Spaced (Text : String) return String is
       Result : Unbounded_String;
       Low    : Positive := Text'First;
       Hit    : Natural;
    begin
       loop
-         Hit := Ada.Strings.Fixed.Index (Text (Low .. Text'Last), NBSP);
+         Hit := Next_Mark (Text (Low .. Text'Last));
          exit when Hit = 0;
-         Append (Result, Text (Low .. Hit - 1) & ' ');
-         Low := Hit + NBSP'Length;
+         Append (Result, Text (Low .. Hit - 1) & Read_As (Text (Hit .. Hit + 1)));
+         Low := Hit + Mark_Length;
       end loop;
       return To_String (Result) & Text (Low .. Text'Last);
    end Spaced;
@@ -291,7 +308,8 @@ package body Adi.Widget.Html_View.Selection is
 
    --  The text of Span as Text gives it, or, for a search (Fold), Folded
    --  and Spaced; and where the runs with text in it are. A no-break space
-   --  made a space is between two places, as collapsed white space is.
+   --  made a space is between two places, as collapsed white space is, and
+   --  so is a soft hyphen, left out.
    procedure Read
      (Doc    : Document_State;
       Span   : Text_Selection;
@@ -398,16 +416,15 @@ package body Adi.Widget.Html_View.Selection is
                Part  : Text_Run := Run;
             begin
                loop
-                  Hit := (if Fold then Ada.Strings.Fixed.Index (Piece (Low .. Piece'Last), NBSP)
-                          else 0);
+                  Hit := (if Fold then Next_Mark (Piece (Low .. Piece'Last)) else 0);
                   Part.Start.Offset := Run.Start.Offset + From + (Low - Piece'First);
                   Part.Length := (if Hit = 0 then Piece'Last + 1 else Hit) - Low;
                   Places.Append (Placed_Run'(At_Byte => Length (Result) + 1, Run => Part));
                   Append (Result,
                           (if Fold then Folded (Piece (Low .. Low + Part.Length - 1)) else Piece));
                   exit when Hit = 0;
-                  Append (Result, ' ');
-                  Low := Hit + NBSP'Length;
+                  Append (Result, Read_As (Piece (Hit .. Hit + 1)));
+                  Low := Hit + Mark_Length;
                end loop;
             end;
          end if;
@@ -465,6 +482,8 @@ package body Adi.Widget.Html_View.Selection is
       function Column_Of (P : Text_Position) return Natural is
         (if Precedes (P, Run.Start) then 0
          elsif Run.Kind = Collapsed_Space then (if P = Run.Start then 0 else Length)
+         --  The hyphen drawn after a soft one is selected with it.
+         elsif Length_Before (Run, P) = Run.Length then Length
          else Lead + Length_Before (Run, P));
    begin
       From := Column_Of (Sel.First);

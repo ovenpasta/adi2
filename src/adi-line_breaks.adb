@@ -32,14 +32,16 @@ package body Adi.Line_Breaks with SPARK_Mode is
          | 16#FF00# .. 16#FFEF#    --  halfwidth and fullwidth forms
          | 16#20000# .. 16#3FFFF#);
 
+   Soft_Hyphen : constant := 16#AD#;
+
    --  Closing punctuation and quotes, the ellipsis, small kana,
-   --  iteration and prolonged sound marks: a line does not start with
-   --  one.
+   --  iteration and prolonged sound marks, a soft hyphen: a line does
+   --  not start with one.
    function No_Break_Before (C : Natural) return Boolean is
      (C in Character'Pos (')') | Character'Pos (']') | Character'Pos ('}')
          | Character'Pos (',') | Character'Pos ('.') | Character'Pos (':')
          | Character'Pos (';') | Character'Pos ('?') | Character'Pos ('!')
-         | Character'Pos ('%')
+         | Character'Pos ('%') | Soft_Hyphen
          | 16#2019# | 16#201D# | 16#2026#            --  closing quotes, ellipsis
          | 16#3001# | 16#3002# | 16#3005# | 16#3009# | 16#300B# | 16#300D#
          | 16#300F# | 16#3011# | 16#3015# | 16#3017# | 16#3019# | 16#301B#
@@ -64,19 +66,21 @@ package body Adi.Line_Breaks with SPARK_Mode is
 
    --  A hyphen or a dash a line may break after, but not before.
    subtype Dash is Natural
-     with Static_Predicate => Dash in Character'Pos ('-') | 16#2010# | 16#2012# | 16#2013#;
+     with Static_Predicate => Dash in Character'Pos ('-') | Soft_Hyphen | 16#2010# | 16#2012# | 16#2013#;
 
    --  A line may break between C and After, Before ahead of them, 0 for
    --  none: UAX #14 classes HY and BA, as browsers tailor them. A sign
    --  stays with its number, a path with its slash, a quote with the
-   --  dash before it, but a straight one after a hyphen.
+   --  dash before it, but a straight one after a hyphen. A soft hyphen
+   --  may start the word.
    function Breaks_After_Dash (Before, C, After : Natural) return Boolean is
      (C in Dash
       and then After not in Dash | Character'Pos ('/') | Character'Pos ('$')
                           | 16#AB# | 16#BB# | 16#2018# | 16#201C#
                           | 16#0300# .. 16#036F# | 16#2060#    --  combining marks, WJ
       and then (if C /= Character'Pos ('-')
-                then Before /= 0 and then After not in Character'Pos ('"') | Character'Pos (''')
+                then (Before /= 0 or else C = Soft_Hyphen)
+                     and then After not in Character'Pos ('"') | Character'Pos (''')
                 elsif After in Character'Pos ('0') .. Character'Pos ('9')
                 then Before in Character'Pos ('0') .. Character'Pos ('9')
                              | Character'Pos ('A') .. Character'Pos ('Z')
@@ -128,7 +132,10 @@ package body Adi.Line_Breaks with SPARK_Mode is
    end Glues_Atomic;
 
    function Has_Break (Text : String) return Boolean is
-     ((for some C of Text => C = '-' or else Character'Pos (C) >= 16#E2#)
+     ((for some I in Text'Range =>
+         Text (I) = '-' or else Character'Pos (Text (I)) >= 16#E2#
+         or else (Character'Pos (Text (I)) = Soft_Hyphen and then I > Text'First
+                  and then Character'Pos (Text (I - 1)) = 16#C2#))
       and then Next_Break (Text, Text'First) /= 0);
 
 end Adi.Line_Breaks;

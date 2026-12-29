@@ -11,6 +11,7 @@ with Ada.Text_IO; use Ada.Text_IO;
 with Adi.CSS_Calc;
 with Adi.CSS_Styles;
 with Adi.Core;
+with Adi.Font;
 with Adi.Image;
 with Adi.Layout_Util;
 with Adi.OS;
@@ -18,6 +19,7 @@ with Adi.SDL;
 with Adi.SDL.Events;
 with Adi.SDL.Render;
 with Adi.SDL.Surface;
+with Adi.SDL.TTF;
 with Adi.Resolved_Styles; use Adi.Resolved_Styles;
 with Adi.Widget_Styles;
 with Adi.Widget;
@@ -11864,6 +11866,223 @@ procedure Html_View_Test is
       New_Line;
    end Test_Find;
 
+   --  CSS Text 3, 5.4: a soft hyphen shows, as a hyphen, only at the end
+   --  of a line broken after it. The one test here with a font: the last,
+   --  so that the others go on without.
+   procedure Test_Soft_Hyphen is
+      package HV renames Adi.Widget.Html_View;
+      W   : constant HV.Html_View_Handle := HV.Create_Handle;
+      Shy : constant String := [Character'Val (16#C2#), Character'Val (16#AD#)];
+      --  A word with U+2010, which another face draws.
+      Other : constant String :=
+        WW_Encode.Encode (Wide_Wide_String'(Wide_Wide_Character'Val (16#2010#) & "i"));
+
+      type Texts is array (Positive range <>) of Unbounded_String;
+      function "+" (S : String) return Unbounded_String renames To_Unbounded_String;
+
+      Ready : constant Boolean := Boolean (Adi.SDL.TTF.TTF_Init);
+      --  A face whose hyphen is a hyphen-minus.
+      Face : constant Adi.CSS_Styles.Font_Handle :=
+        Adi.Font.Load ("vendor/open-sans/static/OpenSans-Regular.ttf", "Shy Sans")
+      with Unreferenced;
+
+      procedure Load (Markup : String) is
+      begin
+         HV.Set_HTML
+           (W, "<style>body { margin: 0; font: 20px 'Shy Sans' } p { margin: 0 }</style>" & Markup);
+         Adi.Widget.Set_Geometry (+W, (X => 0.0, Y => 0.0, Width => 800.0, Height => 600.0));
+         Adi.Widget.Build_Items (+W);
+      end Load;
+
+      --  The text drawn, "~" for a soft hyphen, its lines apart by "|".
+      function Lines return String is
+         R    : Unbounded_String;
+         Last : Adi.Core.Pixel_Type := 0.0;
+         Hit  : Natural;
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Text_Item) then
+                  if Length (R) > 0 and then abs (It.Geometry.Y - Last) > 8.0 then
+                     Append (R, "|");
+                  end if;
+                  Last := It.Geometry.Y;
+                  Append (R, It.Text_Content);
+               end if;
+            end;
+         end loop;
+         loop
+            Hit := Index (R, Shy);
+            exit when Hit = 0;
+            Replace_Slice (R, Hit, Hit + 1, "~");
+         end loop;
+         return To_String (R);
+      end Lines;
+
+      function Text_Box (Needle : String) return Adi.Core.Rectangle is
+        (Adi.Widget.Get_Item (+W, Find_Text_Item_Index (W, Needle)).Geometry);
+
+      --  The box painted red.
+      function Red return Adi.Core.Rectangle is
+      begin
+         for I in 1 .. Adi.Widget.Item_Count (+W) loop
+            declare
+               It : constant Adi.Widget.Item := Adi.Widget.Get_Item (+W, I);
+            begin
+               if Adi.Widget."=" (It.Kind, Adi.Widget.Panel_Item) and then It.Has_Style_Override
+                 and then Adi.CSS_Styles."="
+                   (Ref (It.Style_Override).Background_Color, Adi.CSS_Styles.RGB (255, 0, 0))
+               then
+                  return It.Geometry;
+               end if;
+            end;
+         end loop;
+         return (others => 0.0);
+      end Red;
+
+      --  How wide Text is on a line of its own.
+      function Wide (Text : String) return Adi.Core.Pixel_Type is
+      begin
+         Load ("<p style='white-space: nowrap'>" & Text & "</p>");
+         return Text_Box (Text).Width;
+      end Wide;
+
+      --  Text in a block Width wide.
+      function Para (Width : Adi.Core.Pixel_Type; Text : String; Style : String := "") return String is
+        ("<p style='width:" & Integer'Image (Integer (Width)) & "px;" & Style & "'>" & Text & "</p>");
+
+      procedure Expect (Markup, Want, What : String) is
+      begin
+         Load (Markup);
+         Assert (Lines = Want, What & ": " & Lines);
+      end Expect;
+
+      Exam   : constant Adi.Core.Pixel_Type := Wide ("exam");
+      Hyphen : constant Adi.Core.Pixel_Type := Wide ("exam-") - Exam;
+      Whole  : constant Adi.Core.Pixel_Type := Wide ("example");
+      Beside : constant Adi.Core.Pixel_Type :=
+        Wide ("a" & Character'Val (16#C2#) & Character'Val (16#A0#) & "exam");
+      Word   : constant String := "exam&shy;ple";
+      Room   : constant Adi.Core.Pixel_Type := Exam + Hyphen + 1.0;
+   begin
+      Put_Line ("Test: soft hyphens");
+      Assert (Ready, "SDL_ttf starts");
+      Assert (Adi.Line_Breaks.Has_Break ("a" & Shy & "b")
+              and then Adi.Line_Breaks.Next_Break ("a" & Shy & "b", 1) = 3
+              and then Adi.Line_Breaks.Next_Break (Shy & "b", 1) = 2, "a break after one");
+      Assert (not Adi.Line_Breaks.Has_Break ("a" & Shy)
+              and then not Adi.Line_Breaks.Has_Break ("a" & Shy & ",")
+              and then not Adi.Line_Breaks.Has_Break ([Character'Val (16#C3#), Character'Val (16#AD#), 'b']),
+              "none at the end, before a comma, or after a letter that shares its last byte");
+
+      Load ("<p style='white-space: nowrap'>" & Word & "</p>");
+      Assert (abs (Text_Box ("exam").Width - Whole) < 0.5, "of no width in a line");
+      Load ("exam<b>&shy;</b>ple");
+      Assert (abs (Text_Box ("ple").X - Exam) < 0.5, "nor alone in an element:" & Text_Box ("ple").X'Image);
+
+      Expect (Para (Whole + 1.0, Word), "exam~ple", "no break where the word fits");
+      Expect (Para (Room, Word), "exam~-|ple", "a hyphen where the line breaks");
+      Expect (Para (Room, Word & " " & Other & " " & Word),
+              "exam~-|ple " & Other & "|exam~-|ple", "the face's own, whatever another face has");
+      Expect (Para (Whole - 2.0, "exam&shy;i"), "exam~i", "nor where the word does, and a hyphen may not");
+      Expect (Para (Beside + 1.0, "a " & Word), "a|exam~-|ple",
+              "its width counts: without room for it the line breaks before");
+      Expect (Para (Wide ("ab-cdef-") + 1.0, "ab&shy;cd&shy;ef&shy;gh"), "ab~cd~ef~-|gh", "the last that fits");
+      Expect (Para (Beside + Hyphen + 1.0, "a " & Word), "a exam~-|ple", "a hyphen after a second word");
+      Expect (Para (Room, "exam&shy; ple"), "exam~|ple", "none where it breaks at a space");
+      Expect (Para (Room, Word, "white-space: nowrap") & Para (Room, Word, "white-space: pre"),
+              "exam~ple|exam~ple", "no break in nowrap or pre");
+      Expect (Para (Room, Word, "white-space: pre-wrap"), "exam~-|ple", "one in pre-wrap");
+      Expect (Para (Beside + 1.0, "a exam&shy; ple", "white-space: pre-wrap"), "a exam~ |ple",
+              "but none counted before its spaces");
+      Expect (Para (Exam + 1.0, "exam&shy; ple", "white-space: pre-wrap; overflow-wrap: anywhere"),
+              "exam~ |ple", "nor for a cut");
+      Expect (Para (Beside + 1.0, "a exam&shy;&#9;ple", "white-space: pre-wrap"), "a exam~ |ple",
+              "nor before a tab");
+      Expect (Para (Wide ("mmmm") + 1.0, "ab&shy;mmmmmmmm", "overflow-wrap: break-word"),
+              "ab~-|mmmm|mmmm", "it breaks there before a word is cut");
+      Expect (Para (Exam + 1.0, "exam&shy;example", "overflow-wrap: anywhere"),
+              "exa|m~-|exam|ple", "and a cut leaves it with a letter, and room for the hyphen");
+      for Markup of Texts'
+        [+"exam<b style='font-weight: normal'>&shy;</b>ple", +"exam&shy;<b style='font-weight: normal'>ple</b>",
+         +"<b style='font-weight: normal'>exam&shy;</b>ple"]
+      loop
+         Expect (Para (Room, To_String (Markup)), "exam~-|ple", "at an element's edge");
+         Expect (Para (Beside + 1.0, "a " & To_String (Markup)), "a|exam~-|ple",
+                 "its width counting there too");
+      end loop;
+
+      --  What is after it on the line, and the width the line is aligned by.
+      Load (Para (200.0, "<a href='x' style='padding-right: 8px; background: rgb(255, 0, 0)'>"
+                         & "abcdefghijkl exam&shy;</a>examexamexamexam", "text-align: right"));
+      Assert (Lines = "abcdefghijkl exam~-|examexamexamexam", "beside the end of its element: " & Lines);
+      declare
+         Box  : constant Adi.Core.Rectangle := Text_Box ("exam" & Shy);
+         Over : constant Adi.Core.Pixel_Type := Red.X + Red.Width;
+      begin
+         Assert (abs (Box.X + Box.Width - 192.0) < 0.6 and then abs (Over - 200.0) < 0.6,
+                 "which goes on over the hyphen:" & Box.Width'Image & Over'Image);
+      end;
+
+      for Class in 1 .. 2 loop
+         Load ("<div style='width: 0'><div style='float: left; background: rgb(255, 0, 0)"
+               & (if Class = 2 then "; overflow-wrap: anywhere" else "") & "'>" & Word & "</div></div>");
+         Assert ((if Class = 1 then abs (Red.Width - Exam - Hyphen) < 1.0 else Red.Width < Exam / 2.0),
+                 "the min-content width:" & Class'Image & Red.Width'Image);
+      end loop;
+
+      Expect (Para (20.0, "<img src='gone' alt='" & Word & "'>"), "exam~-|ple", "in alt text, its box");
+      Assert (abs (Text_Box ("exam").Width - Exam - Hyphen) < 0.5
+              and then (for some I in 1 .. Adi.Widget.Item_Count (+W) =>
+                          abs (Adi.Widget.Get_Item (+W, I).Geometry.Width - Exam - Hyphen) < 0.5
+                          and then not Adi.Widget."="
+                                     (Adi.Widget.Get_Item (+W, I).Kind, Adi.Widget.Text_Item)),
+              "as wide as with the hyphen");
+
+      --  Selected, copied and found: the soft hyphen is, the hyphen is not.
+      Load (Para (Room, Word));
+      HV.Select_All (W);
+      Assert (HV.Selected_Text (W) = "exam" & Shy & "ple", "copied as it is: " & HV.Selected_Text (W));
+      declare
+         Box : constant Adi.Core.Rectangle := Text_Box ("exam");
+         Mid : constant Adi.Core.Pixel_Type := Box.Y + Box.Height / 2.0;
+
+         --  The text a drag selects from the start to X.
+         function Dragged (X : Adi.Core.Pixel_Type) return String is
+         begin
+            Adi.Widget.Set_Pressed (+W, True);
+            Adi.Widget.On_Mouse_Down (+W, 0.5, Mid, Adi.Core.Left_Button, 1);
+            Adi.Widget.On_Mouse_Move (+W, X, Mid);
+            Adi.Widget.On_Mouse_Up (+W, X, Mid, Adi.Core.Left_Button);
+            Adi.Widget.Set_Pressed (+W, False);
+            return HV.Selected_Text (W);
+         end Dragged;
+      begin
+         Assert (Dragged (Exam + Hyphen) = "exam" & Shy, "a drag to the hyphen's end stops before the next line");
+         Assert (Dragged (Exam - 1.0) in "exam" | "exam" & Shy, "and one to its letter's after that");
+      end;
+      for Width of Texts'[+"300", +Integer'Image (Integer (Room))] loop
+         Load ("<p style='width:" & To_String (Width) & "px'>so Exam&shy;ple</p>");
+         Assert (HV.Find (W, "example") and then HV.Selected_Text (W) = "Exam" & Shy & "ple",
+                 "found across it, " & To_String (Width) & " wide: " & HV.Selected_Text (W));
+         Adi.Widget.Build_Items (+W);
+         declare
+            Marked : Adi.Core.Pixel_Type := 0.0;
+         begin
+            for P of Highlights (W) loop
+               Marked := Marked + P.Width;
+            end loop;
+            Assert (abs (Marked - Whole - (if Lines = "so Exam~ple" then 0.0 else Hyphen)) < 5.0,
+                    "all of it highlighted:" & Marked'Image);
+         end;
+         Assert (HV.Find (W, "ex" & Shy & "ample"), "one in the text sought counts for nothing");
+         Assert (HV.Find (W, "ple") and then HV.Selected_Text (W) = "ple", "nor before a match");
+      end loop;
+      New_Line;
+   end Test_Soft_Hyphen;
+
    procedure Test_Selection_Highlight is
       package HV renames Adi.Widget.Html_View;
       use type HV.Testing.Layout_Pass_Counter;
@@ -12925,6 +13144,7 @@ begin
    Test_Selection_In_Window;
    Test_Scroll_To_Id;
    Test_Offset_Ends_With_The_Document;
+   Test_Soft_Hyphen;
 
    Test_Support.Finish;
 end Html_View_Test;

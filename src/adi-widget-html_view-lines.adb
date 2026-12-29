@@ -150,7 +150,8 @@ package body Adi.Widget.Html_View.Lines is
      (Style.Overflow_Wrap /= Wrap_Normal
       and then (C.Flow.Sizing /= Min_Content_Sizing or else Style.Overflow_Wrap = Wrap_Anywhere));
 
-   --  The last byte of the letter of Text that holds the byte at I.
+   --  The last byte of the letter of Text that holds the byte at I, with
+   --  the soft hyphens after it.
    function Letter_End (Text : String; I : Positive) return Positive;
 
    --  Where the widest letter of Text is.
@@ -201,9 +202,20 @@ package body Adi.Widget.Html_View.Lines is
       Foreign     : Boolean := False)
      with No_Inline;
 
+   --  The line's last run is Width wide now: what is after it moves.
+   procedure Resize_Last_Run (C : in out Layout_Context; Width : Pixel_Type);
+
    --  A space collapsed at the end of the line takes no room (CSS Text
    --  3, 4.1.2).
    procedure Remove_End_Space (C : in out Layout_Context);
+
+   --  Text and, where it ends in a soft hyphen, its Hyphen in Style.
+   function Hyphenated (Text : String; Style : Resolved_Style) return String is
+     (Joined (Text, (if Ends_In_Soft_Hyphen (Text) then Hyphen (Style) else "")));
+
+   --  The line is broken after its last run: its hyphen, if it ends in a
+   --  soft one, becomes part of its item.
+   procedure Hyphenate_Line (C : in out Layout_Context) with No_Inline;
 
    --  What Count tabs take, X past their block's start edge: to the
    --  next multiple of eight of its spaces, half a space away at least,
@@ -563,34 +575,72 @@ package body Adi.Widget.Html_View.Lines is
       Flow.Line_Seq := 0;
    end Clear_Line_Boxes;
 
-   procedure Remove_End_Space (C : in out Layout_Context) is
+   procedure Resize_Last_Run (C : in out Layout_Context; Width : Pixel_Type) is
       Flow  : Flow_State renames C.Flow;
       Run   : constant Line_Run_Record := Flow.Line_Runs.Last_Element;
       Geom  : Rectangle renames C.Result.Items.Reference (Run.Item_Index).Element.Geometry;
-      From  : constant Pixel_Type := Geom.X;
-      Width : constant Pixel_Type := Geom.Width;
+      Stop  : constant Pixel_Type := Geom.X + Geom.Width - Fit_Slack;
+      By    : constant Pixel_Type := Width - Geom.Width;
+      --  Of no width, it starts where it ends: so does a box it is in.
+      Empty : constant Boolean := Geom.Width = 0.0;
 
       procedure Move (Edge : in out Pixel_Type) is
       begin
-         if Edge >= From + Width - Fit_Slack then
-            Edge := Edge - Width;
+         if Edge >= Stop then
+            Edge := Edge + By;
          end if;
       end Move;
    begin
-      Geom.Width := 0.0;
+      Geom.Width := Width;
       if Run.Link_Index > 0 then
-         C.Result.Links.Reference (Run.Link_Index).Geometry.Width := 0.0;
+         C.Result.Links.Reference (Run.Link_Index).Geometry.Width := Width;
       end if;
-      Flow.X := Flow.X - Width;
-      Flow.Hang := Pixel_Type'Max (0.0, Flow.Hang - Width);
+      Flow.X := Flow.X + By;
       for F of Flow.Line_Fragments loop
-         Move (F.X1);
+         if not (Empty and then F.Box.Has_Content) then
+            Move (F.X1);
+         end if;
          Move (F.X2);
       end loop;
       for B of Flow.Open_Boxes loop
-         Move (B.Frag_X);
+         if not (Empty and then B.Has_Content) then
+            Move (B.Frag_X);
+         end if;
       end loop;
+   end Resize_Last_Run;
+
+   procedure Remove_End_Space (C : in out Layout_Context) is
+      Hang : Pixel_Type renames C.Flow.Hang;
+   begin
+      Hang := Pixel_Type'Max
+        (0.0, Hang - C.Result.Items (C.Flow.Line_Runs.Last_Element.Item_Index).Geometry.Width);
+      Resize_Last_Run (C, 0.0);
    end Remove_End_Space;
+
+   procedure Hyphenate_Line (C : in out Layout_Context) is
+      It    : Item renames
+        C.Result.Items.Reference (C.Flow.Line_Runs.Last_Element.Item_Index).Element.all;
+      Style : Resolved_Style renames Ref (It.Style_Override).all;
+      Size  : constant Natural := Length (It.Text_Content);
+   begin
+      if not Ends_In_Soft_Hyphen
+               (Slice (It.Text_Content, Integer'Max (1, Size - Soft_Hyphen'Length + 1), Size))
+        --  A min-content width counts a cut there instead.
+        or else (C.Flow.Sizing = Min_Content_Sizing and then Breaks_Inside (C, Style))
+      then
+         return;
+      end if;
+      Append (It.Text_Content, Hyphen (Style));
+      if It.Source > 0 then
+         C.Result.Runs.Reference (It.Source).Hyphen :=
+           Hyphen_Length (Length (It.Text_Content) - Size);
+      end if;
+      Resize_Last_Run
+        (C,
+         Measure_Text
+           (C.View.all.Doc.all, Style, To_String (It.Text_Content), C.View.all.Content_Scale,
+            C.Root_Font_Px, C.Content.Width, C.Content.Height, It.Shaping).Width);
+   end Hyphenate_Line;
 
    procedure Finalize_Line (C : in out Layout_Context; Soft : Boolean := False) is
       Self : Html_View renames C.View.all;
@@ -1265,6 +1315,11 @@ package body Adi.Widget.Html_View.Lines is
       X : Pixel_Type renames C.Flow.X;
       Back_To : Pixel_Type := -1.0;
    begin
+      if not Flow.Pending_Space and then Follows_Content (C)
+        and then C.Result.Items (Flow.Line_Runs.Last_Element.Item_Index).Kind = Text_Item
+      then
+         Hyphenate_Line (C);
+      end if;
       if not Flow.Pending_Space or else Flow.Line_Runs.Last_Element.Gap > 0.0 then
          for B of Flow.Open_Boxes loop
             if B.Frag_X >= 0.0 and then not B.Has_Content then
@@ -2690,9 +2745,9 @@ package body Adi.Widget.Html_View.Lines is
         (if Cutting and then Index = Start then Letters_End
          else Unspaced_End (Word (First .. Ends (Index))));
 
-      function Width (To : Natural) return Pixel_Type is
+      function Width (Text : String) return Pixel_Type is
         (Measure_Text
-           (Self.Doc.all, Style, Joined (Head, Word (First .. To)), Self.Content_Scale,
+           (Self.Doc.all, Style, Joined (Head, Text), Self.Content_Scale,
             C.Root_Font_Px, C.Content.Width, C.Content.Height).Width);
 
       --  A line may break before the word.
@@ -2709,15 +2764,23 @@ package body Adi.Widget.Html_View.Lines is
                  Cuts => Opens and then Ends.Last_Index = 1 and then Follows_Cut (C, Style))
          else End_W);
 
-      --  The word to To, with After where that is its end.
+      --  The word to To, with After where that is its end, or the hyphen
+      --  of a line broken there: not at a space.
       function Taken (To : Natural; After : Pixel_Type) return Pixel_Type is
-        (Width (To) + (if To = Word'Last then After else 0.0));
+        (if To = Word'Last then Width (Word (First .. To)) + After
+         elsif Word (To + 1) /= ' ' and then Ends_In_Soft_Hyphen (Word (First .. To))
+         then Width (Hyphenated (Word (First .. To), Style))
+         else Width (Word (First .. To)));
 
       function Fits (To : Natural; After : Pixel_Type) return Boolean is
         (Taken (To, After) <= Line_End (C) + Fit_Slack - Flow.X);
 
+      --  Where a hyphen alone does not fit, the piece after it may.
       function Piece_Fits (Index : Positive) return Boolean is
-        (Solid (Index) < First or else Fits (Solid (Index), Glue_W));
+        (Solid (Index) < First or else Fits (Solid (Index), Glue_W)
+         or else (Index < Ends.Last_Index and then Solid (Index) = Ends (Index)
+                  and then Ends_In_Soft_Hyphen (Word (First .. Ends (Index)))
+                  and then Fits (Solid (Index + 1), Glue_W)));
 
       --  The last byte of what fits of Word up to Last, 0 for none, in
       --  whole pieces or letters: twice the length is tried until it
@@ -2759,6 +2822,7 @@ package body Adi.Widget.Html_View.Lines is
             Source      => From,
             Lead        => Head'Length);
          Lead := False;
+         Flow.Pending_Space := False;
          Fresh := False;
       end Place;
 
@@ -2849,7 +2913,7 @@ package body Adi.Widget.Html_View.Lines is
             Flush_Pending_Margin (C);
             Make_Room
               (C,
-               (if Inside then Width (Letter_End (Word (First .. Solid (Start)), First))
+               (if Inside then Width (Word (First .. Letter_End (Word (First .. Solid (Start)), First)))
                 else Taken (Solid (Start), Glue_W)),
                Line.Above + Line.Below);
          end if;
@@ -2877,6 +2941,12 @@ package body Adi.Widget.Html_View.Lines is
       First, Last : Natural;
    begin
       UTF8.Letter_At (Text, I - Text'First, First, Last);
+      while Last + Soft_Hyphen'Length <= Text'Length
+        and then Ends_In_Soft_Hyphen
+                   (Text (Text'First + Last .. Text'First + Last + Soft_Hyphen'Length - 1))
+      loop
+         Last := Last + Soft_Hyphen'Length;
+      end loop;
       return Text'First + Last - 1;
    end Letter_End;
 
@@ -3073,12 +3143,22 @@ package body Adi.Widget.Html_View.Lines is
       Last_Length : Natural := 0;
       --  Flow_State.Wraps_After, there.
       Wraps : Boolean := Wrap_Allowed (Style);
+      --  The hyphen the content so far ends with if the line breaks there.
+      Hyphen_W : Pixel_Type := 0.0;
       Top   : Glue_Frame_Access;
 
-      procedure Keep_Last (Text : String) is
+      function Width (Text : String; S : Resolved_Style) return Pixel_Type is
+        (Measure_Text
+           (C.View.all.Doc.all, S, Text, Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
+            C.Content.Height).Width);
+
+      procedure Keep_Last (Text : String; S : Resolved_Style) is
       begin
          Last_Length := Natural'Min (Last'Length, Text'Length);
          Last (1 .. Last_Length) := Text (Text'Last - Last_Length + 1 .. Text'Last);
+         Hyphen_W :=
+           (if Ends_In_Soft_Hyphen (Text) then Width (Hyphenated (Text, S), S) - Width (Text, S)
+            else 0.0);
       end Keep_Last;
 
       --  A line may break between the content so far and Text, glued to
@@ -3091,14 +3171,18 @@ package body Adi.Widget.Html_View.Lines is
 
       procedure Add (Text : String; S : Resolved_Style) is
       begin
-         Acc := Acc
-           + Measure_Text
-               (C.View.all.Doc.all, S, Text, Self.Content_Scale, C.Root_Font_Px, C.Content.Width,
-                C.Content.Height).Width;
+         Acc := Acc + Width (Text, S);
          Done := Done or else Acc > Room;
          Wraps := Wrap_Allowed (S);
-         Keep_Last (Text);
+         Keep_Last (Text, S);
       end Add;
+
+      --  A line may break after the content so far.
+      procedure Stop_There is
+      begin
+         Acc := Acc + Hyphen_W;
+         Done := True;
+      end Stop_There;
 
       --  Text, in S, up to where a line may break: as Process_Text_Node
       --  lays it out.
@@ -3113,7 +3197,7 @@ package body Adi.Widget.Html_View.Lines is
                   J := J + 1;
                end loop;
                if Breaks_Before (Text (I .. J - 1), S) then
-                  Done := True;
+                  Stop_There;
                elsif J > I then
                   Add (Text (I .. J - 1), S);
                end if;
@@ -3137,10 +3221,10 @@ package body Adi.Widget.Html_View.Lines is
                   Lead  : constant String := (if Space then " " else "");
                begin
                   if not Space and then Breaks_Before (Piece, S) then
-                     Done := True;
+                     Stop_There;
                   elsif Cut < Piece'Last then
                      Add (Joined (Lead, Piece (Piece'First .. Cut)), S);
-                     Done := True;
+                     Stop_There;
                   else
                      Add (Joined (Lead, Piece), S);
                   end if;
@@ -3168,6 +3252,7 @@ package body Adi.Widget.Html_View.Lines is
             if F.Style.Display = Display_Contents then
                null;
             elsif Tag in "br" | "wbr" and then F.Style.Display /= Display_None then
+               Acc := Acc + (if Tag = "wbr" then Hyphen_W else 0.0);
                Done := True;
                Free (F);
                return;
@@ -3181,6 +3266,7 @@ package body Adi.Widget.Html_View.Lines is
               or else Is_Atomic_Inline (Tag, Display_Set, F.Style)
               or else Is_Block_Element (Tag, Display_Set, F.Style)
             then
+               Acc := Acc + (if Is_Block_Element (Tag, Display_Set, F.Style) then 0.0 else Hyphen_W);
                Done := True;
                Free (F);
                return;
@@ -3258,7 +3344,7 @@ package body Adi.Widget.Html_View.Lines is
       Child : Natural := Source;
    begin
       if Word'Length > 0 then
-         Keep_Last (Word);
+         Keep_Last (Word, Style);
       end if;
       Scan (Rest, Style);
 
@@ -3382,13 +3468,17 @@ package body Adi.Widget.Html_View.Lines is
       procedure Take_Pieces (T : String) is
          From : Positive := T'First;
          Last : Natural;
+         Cuts : constant Boolean := Style.Overflow_Wrap = Wrap_Anywhere;
       begin
          for Stop of Piece_Ends (T) loop
             Last := Unspaced_End (T (From .. Stop));
-            if Style.Overflow_Wrap = Wrap_Anywhere and then From <= Last then
+            if Cuts and then From <= Last then
                Widest_Letter (C, T (From .. Last), Style, From, Last);
             end if;
-            Min_W := Pixel_Type'Max (Min_W, Width (T (From .. Last)));
+            Min_W := Pixel_Type'Max
+              (Min_W,
+               (if Cuts or else Last /= Stop or else Stop = T'Last then Width (T (From .. Last))
+                else Width (Hyphenated (T (From .. Last), Style))));
             From := Stop + 1;
          end loop;
       end Take_Pieces;

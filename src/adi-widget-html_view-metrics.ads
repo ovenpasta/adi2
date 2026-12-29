@@ -6,6 +6,7 @@ pragma Ada_2022;
 with Adi.Bidi;
 with Adi.Clock;
 with Adi.Layout_Util;       use Adi.Layout_Util;
+with Adi.UTF8;
 
 --  Lengths and font sizes in device pixels, text and line measurement
 --  and what it costs (Text_Measures, Text_Time), and Since for the
@@ -74,6 +75,17 @@ private package Adi.Widget.Html_View.Metrics is
       Viewport_Width : Pixel_Type;
       Viewport_Height : Pixel_Type;
       Shaping : Adi.Bidi.Shaping := Adi.Bidi.Shape_Default) return Size_2D;
+
+   Soft_Hyphen : constant String := Adi.UTF8.Encode (16#AD#);
+
+   function Ends_In_Soft_Hyphen (Text : String) return Boolean is
+     (Text'Length >= Soft_Hyphen'Length
+      and then Text (Text'Last - Soft_Hyphen'Length + 1 .. Text'Last) = Soft_Hyphen);
+
+   --  What a line broken after a soft hyphen in Style ends with (CSS Text
+   --  3, 5.4): U+2010, or a hyphen-minus where its face lacks it.
+   function Hyphen (Style : Resolved_Style) return String
+   with Post => Hyphen'Result'Length in 1 .. 3;
 
    --  An inline box of Style's text (CSS 2.1 10.8.1): its content area,
    --  the font's Ascent and Descent, and its reach Above and Below the

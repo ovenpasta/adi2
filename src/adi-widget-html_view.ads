@@ -684,10 +684,15 @@ private
    --  run, or none: spaces a line wrapped at are in the text all the same.
    type Run_Kind is (Words, Spaced_Words, Collapsed_Space, Line_Break);
 
+   --  The bytes of a hyphen drawn after a soft one, 0 for none.
+   type Hyphen_Length is range 0 .. 3 with Size => 8;
+
    type Text_Run is record
       Start  : Text_Position;
       Length : Natural := 0;
       Kind   : Run_Kind := Words;
+      --  The one its item's text ends with, the line broken there.
+      Hyphen : Hyphen_Length := 0;
       --  How far the line reaches over its item's top and under its
       --  bottom, negative inside it.
       Above, Below : Pixel_Type := 0.0;

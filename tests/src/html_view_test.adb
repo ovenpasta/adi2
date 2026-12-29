@@ -5930,6 +5930,12 @@ procedure Html_View_Test is
          Assert (One_Each, "a full line takes no more, whatever a letter by itself measures");
       end;
 
+      --  All its letters but the last fit: the longest search for them.
+      Load ("<p class='b' style='font: 1px/20px sans-serif; width:"
+            & Integer'Image (Integer (Unit / 16.0 * 120_000.0)) & "px'>"
+            & To_String (120_001 * 'a') & "</p>");
+      Assert (Index (To_Unbounded_String (Lines), "|") = 120_001, "a word of 120,001 letters");
+
       Expect (Para ("b", "<b style='font-weight: normal'>aa</b>" & Run), "aaaa|aaaa|aaaa",
               "no opportunity between elements: the rest of the line is filled");
       Expect (Para ("b", "<a href='x'>" & Run & "</a>"), Cut, "a link");

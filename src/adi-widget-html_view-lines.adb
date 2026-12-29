@@ -2743,7 +2743,7 @@ package body Adi.Widget.Html_View.Lines is
             if Good_At (Stop) then
                Good := Stop;
                Lo := Stop + 1;
-               Step := Step * 2;
+               Step := (if Grows then Step * 2 else Step);
             else
                Hi := Probe - 1;
                Grows := False;

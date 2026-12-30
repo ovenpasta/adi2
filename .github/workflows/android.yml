@@ -1,0 +1,86 @@
+name: Android
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+jobs:
+  #  The examples as an app for phones, which is only built, and the headless
+  #  tests and the examples as static x86_64 programs, which run here
+  #  (android/README.md). The runner's image has the NDK, SDK and JDK.
+  android:
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: app, abi: arm64-v8a, static: "OFF" }
+          - { job: tests, abi: x86_64, static: "ON" }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cmake and ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Find the Android tools
+        run: |
+          {
+            echo "ANDROID_NDK=$ANDROID_NDK_LATEST_HOME"
+            echo "ANDROID_SDK=$ANDROID_HOME"
+            echo "JAVA_HOME=$JAVA_HOME_17_X64"
+            echo "SDL3_ROOT=$HOME/sdl3-android"
+          } >> "$GITHUB_ENV"
+          cat "$ANDROID_NDK_LATEST_HOME/source.properties"
+
+      - uses: alire-project/setup-alire@v6
+
+      - name: Add the gnat_llvm index
+        run: alr index --add git+https://github.com/ovenpasta/alire-index-gnat-llvm --name gnat_llvm
+
+      #  Keyed on the script, which names the SDL versions it builds
+      - uses: actions/cache@v4
+        id: sdl3
+        with:
+          path: ~/sdl3-android
+          key: sdl3-android-${{ matrix.abi }}-${{ hashFiles('android/build_sdl3.sh') }}
+
+      - name: Build SDL3 for Android
+        if: steps.sdl3.outputs.cache-hit != 'true'
+        env:
+          ANDROID_ABIS: ${{ matrix.abi }}
+          SDL_STATIC: ${{ matrix.static }}
+        run: android/build_sdl3.sh "$SDL3_ROOT"
+
+      #  The platform of targetSdkVersion: the image has previews of later ones
+      - name: Build the app
+        if: matrix.job == 'app'
+        working-directory: android
+        run: alr -n exec -- make showcase SDK_PLATFORM="$ANDROID_SDK/platforms/android-35"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.job == 'app'
+        with:
+          name: adi-examples
+          path: android/build/showcase.apk
+
+      - name: Run the headless tests
+        if: matrix.job == 'tests'
+        working-directory: android
+        run: alr -n exec -- make check
+
+      - name: Run the examples
+        if: matrix.job == 'tests'
+        working-directory: android
+        run: alr -n exec -- make check-examples
+
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.job == 'tests'
+        with:
+          name: android-test-logs
+          path: android/build/obj/x86_64/development/tests/bin/*.log

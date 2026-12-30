@@ -4,6 +4,7 @@
 [![Windows](https://github.com/ovenpasta/adi2/actions/workflows/windows.yml/badge.svg)](https://github.com/ovenpasta/adi2/actions/workflows/windows.yml)
 [![macOS](https://github.com/ovenpasta/adi2/actions/workflows/macos.yml/badge.svg)](https://github.com/ovenpasta/adi2/actions/workflows/macos.yml)
 [![WASM](https://github.com/ovenpasta/adi2/actions/workflows/wasm.yml/badge.svg)](https://github.com/ovenpasta/adi2/actions/workflows/wasm.yml)
+[![Android](https://github.com/ovenpasta/adi2/actions/workflows/android.yml/badge.svg)](https://github.com/ovenpasta/adi2/actions/workflows/android.yml)
 [![REUSE](https://github.com/ovenpasta/adi2/actions/workflows/reuse.yml/badge.svg)](https://github.com/ovenpasta/adi2/actions/workflows/reuse.yml)
 
 **A GUI library for Ada.**

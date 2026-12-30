@@ -50,6 +50,8 @@ detected.
 
 ## Test
 
+- GitHub builds the app and runs these two on each pull request
+  (`.github/workflows/android.yml`); the app is there to download.
 - `alr exec -- make check` builds Adi's headless tests as static executables and
   runs them on an x86_64 Linux PC. `SDL3_ROOT` needs static libraries for it:
   `SDL_STATIC=ON ANDROID_ABIS=x86_64 ./build_sdl3.sh ...`. `TEST_ABI=arm64-v8a`

@@ -221,7 +221,8 @@ showcase:
 #  SDL3_ROOT needs the static libraries: build_sdl3.sh with SDL_STATIC=ON
 TESTS ?= styles layout_test css_parser_test text_buffer_test \
   text_layout_test html_view_test svg_test image_decoder_test \
-  rlottie_prepare_test dispatch_test settings_test touch_test font_test
+  rlottie_prepare_test dispatch_test settings_test touch_test font_test \
+  window_handle_test set_focus_test app_loop_test
 TEST_ABI ?= x86_64
 .PHONY: check check-examples
 #  The examples too, as on a phone (src/tests/android_driver.c): each must keep

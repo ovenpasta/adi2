@@ -25,7 +25,9 @@ package SDL_Stand_Ins is
      with Export, Convention => C,
           External_Name => "SDL_HasScreenKeyboardSupport";
 
-   --  Of the last text input started: SDL has no way to ask
+   --  Text input, whose type SDL has no way to ask for. All of it: in a
+   --  static program, SDL's own SDL_StartTextInput would call this one.
+   Text_Input_On   : Boolean := False;
    Text_Input_Type : Integer := -1;
 
    function Start_Text_Input
@@ -33,5 +35,9 @@ package SDL_Stand_Ins is
       Props : Adi.SDL.Properties.SDL_PropertiesID) return Adi.SDL.C_bool
      with Export, Convention => C,
           External_Name => "SDL_StartTextInputWithProperties";
+
+   function Stop_Text_Input
+     (Win : Adi.SDL.Video.SDL_Window_Ptr) return Adi.SDL.C_bool
+     with Export, Convention => C, External_Name => "SDL_StopTextInput";
 
 end SDL_Stand_Ins;

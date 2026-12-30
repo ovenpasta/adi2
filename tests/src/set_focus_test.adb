@@ -35,9 +35,6 @@ procedure Set_Focus_Test is
      (Adi.Widget.Text_Input."+" (Adi.Widget.Text_Input.Create_Handle));
 
    procedure Test_Text_Input is
-      function Text_Input_Active
-        (Window : Adi.SDL.Video.SDL_Window_Ptr) return C_bool
-        with Import, Convention => C, External_Name => "SDL_TextInputActive";
       function Stop_Text_Input
         (Window : Adi.SDL.Video.SDL_Window_Ptr) return C_bool
         renames Adi.SDL.Video.SDL_StopTextInput;
@@ -49,8 +46,7 @@ procedure Set_Focus_Test is
         Adi.Widget.Button.To_Widget_Handle (Adi.Widget.Button.Create_Handle ("button"));
       W      : Adi.Window.Window_Handle;
 
-      function Active return Boolean is
-        (Boolean (Text_Input_Active (Adi.Window.Get_SDL_Window (W))));
+      function Active return Boolean is (SDL_Stand_Ins.Text_Input_On);
    begin
       Section ("Text input goes with the focus");
       Add_Child (+Root, Field);

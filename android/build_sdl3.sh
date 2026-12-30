@@ -72,7 +72,8 @@ for ABI in "${ABIS[@]}"; do
 
     echo "== SDL3 $SDL_VERSION, $ABI"
     cmake -S "SDL3-$SDL_VERSION" -B "sdl3-$ABI" "${FLAGS[@]}" \
-        -DSDL_SHARED=ON -DSDL_STATIC="$STATIC" -DSDL_TEST_LIBRARY=OFF
+        -DSDL_SHARED=ON -DSDL_STATIC="$STATIC" -DSDL_TEST_LIBRARY=OFF \
+        -DSDL_ANDROID_JAR=OFF
     cmake --build "sdl3-$ABI" ${JOBS:+-j "$JOBS"}
     cmake --install "sdl3-$ABI"
 
